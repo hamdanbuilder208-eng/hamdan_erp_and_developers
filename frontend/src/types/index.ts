@@ -901,6 +901,7 @@ export interface RentAgreement {
   security_deposit: number;
   start_date: string;
   duration_months: number;
+  rent_payment_mode: string;
   narration: string | null;
   status: RentAgreementStatus;
   tenant: Tenant;

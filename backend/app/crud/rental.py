@@ -103,17 +103,35 @@ def _active_agreements_on(
 
 
 def _check_portion_free(
-    db: Session, unit_id: int | None, land_property_id: int | None, portion: str | None, label: str
+    db: Session,
+    unit_id: int | None,
+    land_property_id: int | None,
+    portion: str | None,
+    label: str,
+    existing_portion: str | None = None,
 ) -> None:
     """An already-rented unit/property can take another agreement only for a
-    different named portion (e.g. Ground Floor vs 1st Floor), and only if no
-    active agreement already covers the whole of it."""
+    different named portion (e.g. Ground Floor vs 1st Floor). If it's rented
+    as a whole, `existing_portion` names the part the current tenant keeps, and
+    their agreement is narrowed to it so the rest can be let out."""
     if not portion:
         raise ValueError(
             f"{label} is already rented. To rent out another part of it, enter the Portion "
             "(e.g. Ground Floor, 1st Floor)."
         )
-    for a in _active_agreements_on(db, unit_id, land_property_id):
+    active = _active_agreements_on(db, unit_id, land_property_id)
+    whole = [a for a in active if not a.portion]
+    if whole:
+        holder = whole[0]
+        if not existing_portion:
+            raise ValueError(
+                f"{label} is rented as a whole to {holder.tenant.name} under {holder.agreement_no}. "
+                "Enter which portion they keep (e.g. Ground Floor) to rent out another part."
+            )
+        if existing_portion.lower() == portion.lower():
+            raise ValueError("The existing tenant's portion and this tenant's portion must be different.")
+        holder.portion = existing_portion
+    for a in active:
         if not a.portion:
             raise ValueError(f"{label} is already rented as a whole under {a.agreement_no}.")
         if a.portion.strip().lower() == portion.lower():
@@ -150,7 +168,7 @@ def create_agreement(db: Session, agreement_in: RentAgreementCreate) -> RentAgre
         if not unit:
             raise ValueError("Unit not found")
         if unit.status == UnitStatus.RENTED:
-            _check_portion_free(db, unit.id, None, portion, "Unit")
+            _check_portion_free(db, unit.id, None, portion, "Unit", agreement_in.existing_portion)
         elif unit.status != UnitStatus.AVAILABLE:
             raise ValueError(f"Unit is not available (current status: {unit.status.value})")
     else:
@@ -160,7 +178,9 @@ def create_agreement(db: Session, agreement_in: RentAgreementCreate) -> RentAgre
         if not land_property:
             raise ValueError("Property not found")
         if land_property.status == LandPropertyStatus.RENTED:
-            _check_portion_free(db, None, land_property.id, portion, "Property")
+            _check_portion_free(
+                db, None, land_property.id, portion, "Property", agreement_in.existing_portion
+            )
         elif land_property.status != LandPropertyStatus.AVAILABLE:
             raise ValueError(f"Property is not available (current status: {land_property.status.value})")
 
@@ -175,6 +195,7 @@ def create_agreement(db: Session, agreement_in: RentAgreementCreate) -> RentAgre
         security_deposit=agreement_in.security_deposit,
         start_date=agreement_in.start_date,
         duration_months=agreement_in.duration_months,
+        rent_payment_mode=agreement_in.rent_payment_mode,
         narration=agreement_in.narration,
     )
     db.add(db_agreement)
@@ -186,8 +207,39 @@ def create_agreement(db: Session, agreement_in: RentAgreementCreate) -> RentAgre
     if land_property:
         land_property.status = LandPropertyStatus.RENTED
 
+    if agreement_in.deposit_received is not None:
+        _take_deposit(db, db_agreement, agreement_in)
+
     db.commit()
     return get_agreement(db, db_agreement.id)
+
+
+def _take_deposit(db: Session, db_agreement: RentAgreement, agreement_in: RentAgreementCreate) -> None:
+    """The security deposit paid when the agreement is made, as a Security
+    Deposit rent receipt in the same transaction as the agreement."""
+    from app.crud import rent_receipt as rent_receipt_crud
+    from app.models.rental import RentReceiptType
+    from app.schemas.rental import RentReceiptCreate
+
+    from app.models.account import Account
+
+    dep = agreement_in.deposit_received
+    if not db.query(Account).filter(Account.id == dep.credit_account_id).first():
+        db.rollback()
+        raise ValueError("Account for the security deposit not found")
+    data = dep.model_dump(exclude={"receipt_date"})
+    receipt_in = RentReceiptCreate(
+        **data,
+        receipt_date=dep.receipt_date or agreement_in.agreement_date,
+        receipt_type=RentReceiptType.SECURITY_DEPOSIT,
+        agreement_id=db_agreement.id,
+        narration=f"Security deposit with agreement {db_agreement.agreement_no}",
+    )
+    try:
+        rent_receipt_crud.add_receipt(db, db_agreement, receipt_in)
+    except Exception:
+        db.rollback()
+        raise
 
 
 def renew_agreement(
@@ -211,6 +263,7 @@ def renew_agreement(
         security_deposit=renew_in.security_deposit,
         start_date=renew_in.start_date,
         duration_months=renew_in.duration_months,
+        rent_payment_mode=renew_in.rent_payment_mode or db_agreement.rent_payment_mode,
         narration=renew_in.narration or f"Renewal of {db_agreement.agreement_no}",
     )
     db.add(db_new)

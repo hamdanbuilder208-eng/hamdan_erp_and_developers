@@ -190,6 +190,14 @@ def create_receipt(db: Session, receipt_in: RentReceiptCreate) -> RentReceipt:
     if not agreement:
         raise ValueError("Rent agreement not found")
 
+    db_receipt = add_receipt(db, agreement, receipt_in)
+    db.commit()
+    return get_receipt(db, db_receipt.id)
+
+
+def add_receipt(db: Session, agreement: RentAgreement, receipt_in: RentReceiptCreate) -> RentReceipt:
+    """Record the receipt and post it, without committing — so a new agreement
+    and the deposit taken with it are saved together or not at all."""
     is_cheque = receipt_in.mode_of_payment == "Cheque"
     db_receipt = RentReceipt(
         receipt_no=_next_receipt_no(db),
@@ -209,9 +217,7 @@ def create_receipt(db: Session, receipt_in: RentReceiptCreate) -> RentReceipt:
     db.flush()
 
     _apply_ledger(db, agreement, db_receipt)
-
-    db.commit()
-    return get_receipt(db, db_receipt.id)
+    return db_receipt
 
 
 def list_pending_cheques(db: Session, due_by: date | None = None) -> list[RentReceipt]:

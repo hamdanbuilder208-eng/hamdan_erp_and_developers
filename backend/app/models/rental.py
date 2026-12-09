@@ -58,6 +58,11 @@ class RentAgreement(Base, TimestampMixin):
     security_deposit: Mapped[float] = mapped_column(Numeric(18, 2), default=0)
     start_date: Mapped[date] = mapped_column(Date, nullable=False)
     duration_months: Mapped[int] = mapped_column(nullable=False)
+    # How the tenant pays the rent (Cash / Cheque / Bank Transfer / Online);
+    # the rent receipt form starts on this mode.
+    rent_payment_mode: Mapped[str] = mapped_column(
+        String(30), default="Cash", server_default="Cash", nullable=False
+    )
 
     status: Mapped[RentAgreementStatus] = mapped_column(
         Enum(RentAgreementStatus), default=RentAgreementStatus.ACTIVE

@@ -86,12 +86,12 @@ def test_create_agreement_rejects_unavailable_property(db: Session, tenant, land
         )
 
 
-def test_create_agreement_rejects_already_rented_property(db: Session, tenant, land_property):
+def test_create_agreement_rejects_already_rented_property_without_portion(db: Session, tenant, land_property):
     rental_crud.create_agreement(
         db, _agreement_in(tenant, land_property_id=land_property.id)
     )
 
-    with pytest.raises(ValueError, match="not available"):
+    with pytest.raises(ValueError, match="already rented"):
         rental_crud.create_agreement(
             db, _agreement_in(tenant, land_property_id=land_property.id)
         )

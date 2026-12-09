@@ -3,6 +3,7 @@ from datetime import date
 
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
+from app.models.booking import PaymentMode
 from app.models.receipt import ChequeStatus
 from app.models.rental import RentAgreementStatus, RentReceiptType
 from app.schemas.account import AccountOut
@@ -61,15 +62,42 @@ class RentAgreementBase(BaseModel):
     security_deposit: float = 0
     start_date: date
     duration_months: int
+    rent_payment_mode: str = "Cash"
     narration: str | None = None
 
 
+class AgreementDepositIn(PaymentDetailsFields):
+    """Security deposit taken at the time the agreement is made — saved as a
+    Security Deposit rent receipt, with the same cheque handling (Pending →
+    Cleared / Bounced) as any other rent receipt."""
+
+    amount: float
+    credit_account_id: int
+    receipt_date: date | None = None
+    mode_of_payment: str = "Cash"
+    cheque_date: date | None = None
+    cheque_clearing_date: date | None = None
+
+
+_PAYMENT_MODES = [m.value for m in PaymentMode]
+
+
+def _clean_portion(v: str | None) -> str | None:
+    v = (v or "").strip()
+    return v or None
+
+
 class RentAgreementCreate(RentAgreementBase):
-    @field_validator("portion")
+    # When the chosen unit/property is already rented as a whole to someone
+    # else: the part that tenant keeps (e.g. "Ground Floor"), so it can be
+    # split and this tenant given another part.
+    existing_portion: str | None = None
+    deposit_received: AgreementDepositIn | None = None
+
+    @field_validator("portion", "existing_portion")
     @classmethod
     def _v_portion(cls, v: str | None) -> str | None:
-        v = (v or "").strip()
-        return v or None
+        return _clean_portion(v)
 
     @model_validator(mode="after")
     def validate_exactly_one_target(self):
@@ -79,6 +107,15 @@ class RentAgreementCreate(RentAgreementBase):
             raise ValueError("Duration must be at least 1 month")
         if self.monthly_rent <= 0:
             raise ValueError("Monthly rent must be greater than zero")
+        if self.security_deposit < 0:
+            raise ValueError("Security deposit can't be negative")
+        if self.rent_payment_mode not in _PAYMENT_MODES:
+            raise ValueError(f"Rent payment mode must be one of: {', '.join(_PAYMENT_MODES)}")
+        if self.deposit_received is not None:
+            if self.deposit_received.amount <= 0:
+                raise ValueError("Deposit received must be greater than zero")
+            if self.deposit_received.amount > self.security_deposit:
+                raise ValueError("Deposit received can't be more than the security deposit")
         return self
 
 
@@ -90,6 +127,8 @@ class RentAgreementRenew(BaseModel):
     monthly_rent: float
     duration_months: int
     security_deposit: float = 0
+    # Left out: same as the agreement being renewed.
+    rent_payment_mode: str | None = None
     narration: str | None = None
 
     @model_validator(mode="after")
@@ -98,6 +137,8 @@ class RentAgreementRenew(BaseModel):
             raise ValueError("Duration must be at least 1 month")
         if self.monthly_rent <= 0:
             raise ValueError("Monthly rent must be greater than zero")
+        if self.rent_payment_mode is not None and self.rent_payment_mode not in _PAYMENT_MODES:
+            raise ValueError(f"Rent payment mode must be one of: {', '.join(_PAYMENT_MODES)}")
         return self
 
 

@@ -12,6 +12,7 @@ import { toast, apiErrorMessage } from "../lib/toast";
 import { confirm } from "../lib/confirm";
 import { formatCnic, isCompleteCnic, isCompletePhone, onlyPhoneChars } from "../lib/identityFormat";
 import {
+  PAYMENT_MODES,
   PaymentDetailsFields,
   emptyPaymentDetails,
   paymentDetailsPayload,
@@ -49,11 +50,21 @@ const emptyAgreementForm = {
   target_type: "property" as "unit" | "property",
   target_id: "",
   portion: "",
+  existing_portion: "",
   monthly_rent: "",
+  rent_payment_mode: "Cash",
   security_deposit: "",
   start_date: todayIso(),
   duration_months: "11",
   narration: "",
+  // Security deposit taken right now, with the agreement.
+  deposit_now: false,
+  deposit_amount: "",
+  deposit_account_id: "",
+  deposit_mode: "Cash",
+  deposit_cheque_date: "",
+  deposit_cheque_clearing_date: "",
+  deposit_details: emptyPaymentDetails(),
 };
 const emptyReceiptForm = {
   receipt_type: "Rent" as RentReceiptType,
@@ -157,7 +168,7 @@ export default function RentalsPage() {
   const { data: accounts } = useQuery({
     queryKey: ["accounts"],
     queryFn: async () => (await api.get<Account[]>("/accounts/")).data,
-    enabled: receiptModalOpen,
+    enabled: receiptModalOpen || agreementModalOpen,
   });
   const { data: receipts } = useQuery({
     queryKey: ["rentals", "receipts", detailAgreement?.id],
@@ -268,15 +279,33 @@ export default function RentalsPage() {
           land_property_id:
             agreementForm.target_type === "property" ? Number(agreementForm.target_id) : null,
           portion: agreementForm.portion.trim() || null,
+          existing_portion: selectedWholeHolder ? agreementForm.existing_portion.trim() || null : null,
           monthly_rent: Number(agreementForm.monthly_rent),
+          rent_payment_mode: agreementForm.rent_payment_mode,
           security_deposit: Number(agreementForm.security_deposit || 0),
           start_date: agreementForm.start_date,
           duration_months: Number(agreementForm.duration_months),
           narration: agreementForm.narration || null,
+          deposit_received:
+            agreementForm.deposit_now && Number(agreementForm.security_deposit) > 0
+              ? {
+                  amount: Number(agreementForm.deposit_amount || agreementForm.security_deposit),
+                  credit_account_id: Number(agreementForm.deposit_account_id),
+                  mode_of_payment: agreementForm.deposit_mode,
+                  ...(agreementForm.deposit_mode === "Cheque"
+                    ? {
+                        cheque_date: agreementForm.deposit_cheque_date || null,
+                        cheque_clearing_date: agreementForm.deposit_cheque_clearing_date || null,
+                      }
+                    : {}),
+                  ...paymentDetailsPayload(agreementForm.deposit_mode, agreementForm.deposit_details),
+                }
+              : null,
         })
       ).data,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["rentals", "agreements"] });
+      queryClient.invalidateQueries({ queryKey: ["rentals"] });
+      queryClient.invalidateQueries({ queryKey: ["pending-cheques"] });
       queryClient.invalidateQueries({ queryKey: ["units"] });
       queryClient.invalidateQueries({ queryKey: ["land-properties"] });
       setAgreementModalOpen(false);
@@ -421,6 +450,7 @@ export default function RentalsPage() {
       ...emptyReceiptForm,
       receipt_type: type,
       amount: type === "Security Deposit" && depositDue > 0 ? String(depositDue) : "",
+      mode_of_payment: type === "Rent" ? detailAgreement?.rent_payment_mode || "Cash" : "Cash",
     });
     setReceiptError(null);
     setReceiptModalOpen(true);
@@ -436,24 +466,24 @@ export default function RentalsPage() {
   });
 
   // Portions already let out per unit/property, from its active agreements.
-  // A rented target with an active agreement for the whole thing (no portion)
-  // can't take another tenant, so it's left out of the list.
+  // Rented ones stay selectable: another tenant can take a different portion.
+  // One rented as a whole is split by naming the portion its tenant keeps.
   const activePortions = (kind: "unit" | "property", id: number) =>
     (agreements ?? []).filter(
       (a) => a.status === "Active" && (kind === "unit" ? a.unit_id === id : a.land_property_id === id),
     );
-  const splittable = <T extends { id: number }>(kind: "unit" | "property", list: T[] | undefined) =>
-    (list ?? []).filter((t) => activePortions(kind, t.id).every((a) => !!a.portion));
   const rentedNote = (kind: "unit" | "property", id: number) => {
-    const taken = activePortions(kind, id)
-      .map((a) => a.portion)
-      .filter(Boolean);
-    return taken.length ? ` — Rented: ${taken.join(", ")}` : " — Rented";
+    const active = activePortions(kind, id);
+    const parts = active.map((a) => `${a.portion ?? "whole"} (${a.tenant.name})`);
+    return parts.length ? ` — Rented: ${parts.join(", ")}` : " — Rented";
   };
   const targetOptions =
     agreementForm.target_type === "unit"
-      ? [...(availableUnits ?? []), ...splittable("unit", rentedUnits)]
-      : [...(availableProperties ?? []), ...splittable("property", rentedProperties)];
+      ? [...(availableUnits ?? []), ...(rentedUnits ?? [])]
+      : [...(availableProperties ?? []), ...(rentedProperties ?? [])];
+  const selectedWholeHolder = agreementForm.target_id
+    ? activePortions(agreementForm.target_type, Number(agreementForm.target_id)).find((a) => !a.portion) ?? null
+    : null;
   const selectedIsRented =
     !!agreementForm.target_id &&
     (agreementForm.target_type === "unit" ? rentedUnits : rentedProperties)?.some(
@@ -883,6 +913,25 @@ export default function RentalsPage() {
             )}
           </div>
 
+          {selectedWholeHolder && (
+            <div className="rounded-lg border border-warning-200 bg-warning-50 p-3 dark:border-warning-700/40 dark:bg-warning-500/10">
+              <Label htmlFor="agreement_existing_portion">
+                Portion {selectedWholeHolder.tenant.name} keeps ({selectedWholeHolder.agreement_no})
+              </Label>
+              <Input
+                id="agreement_existing_portion"
+                placeholder="e.g. Ground Floor"
+                required
+                value={agreementForm.existing_portion}
+                onChange={(e) => setAgreementForm({ ...agreementForm, existing_portion: e.target.value })}
+              />
+              <p className="mt-1 text-xs text-warning-700 dark:text-warning-300">
+                This is rented as a whole to {selectedWholeHolder.tenant.name}. Their agreement will be set to
+                this portion, and this tenant gets the portion entered above with their own rent.
+              </p>
+            </div>
+          )}
+
           <div className="grid grid-cols-2 gap-4">
             <div>
               <Label htmlFor="agreement_rent">Monthly Rent (PKR)</Label>
@@ -906,6 +955,137 @@ export default function RentalsPage() {
               />
             </div>
           </div>
+
+          <div>
+            <Label htmlFor="agreement_rent_mode">Rent Paid By</Label>
+            <Select
+              id="agreement_rent_mode"
+              value={agreementForm.rent_payment_mode}
+              onChange={(e) => setAgreementForm({ ...agreementForm, rent_payment_mode: e.target.value })}
+            >
+              {PAYMENT_MODES.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </Select>
+            <p className="mt-1 text-xs text-slate-400">
+              How the tenant pays the monthly rent. Each rent receipt starts on this mode; cheques can be
+              marked Cleared or Bounced.
+            </p>
+          </div>
+
+          {Number(agreementForm.security_deposit) > 0 && (
+            <div className="space-y-3 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
+              <label className="flex items-center gap-2 text-sm font-medium text-navy-900 dark:text-slate-100">
+                <input
+                  type="checkbox"
+                  checked={agreementForm.deposit_now}
+                  onChange={(e) =>
+                    setAgreementForm({
+                      ...agreementForm,
+                      deposit_now: e.target.checked,
+                      deposit_amount: agreementForm.deposit_amount || agreementForm.security_deposit,
+                    })
+                  }
+                />
+                Security deposit received now
+              </label>
+              {agreementForm.deposit_now && (
+                <>
+                  <div className="grid grid-cols-3 gap-4">
+                    <div>
+                      <Label htmlFor="deposit_amount">Amount (PKR)</Label>
+                      <Input
+                        id="deposit_amount"
+                        type="number"
+                        min="1"
+                        max={agreementForm.security_deposit}
+                        required
+                        value={agreementForm.deposit_amount}
+                        onChange={(e) => setAgreementForm({ ...agreementForm, deposit_amount: e.target.value })}
+                      />
+                    </div>
+                    <div>
+                      <Label htmlFor="deposit_mode">Mode of Payment</Label>
+                      <Select
+                        id="deposit_mode"
+                        value={agreementForm.deposit_mode}
+                        onChange={(e) => setAgreementForm({ ...agreementForm, deposit_mode: e.target.value })}
+                      >
+                        {PAYMENT_MODES.map((m) => (
+                          <option key={m} value={m}>
+                            {m}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                    <div>
+                      <Label htmlFor="deposit_account">Received Into</Label>
+                      <Select
+                        id="deposit_account"
+                        required
+                        value={agreementForm.deposit_account_id}
+                        onChange={(e) => setAgreementForm({ ...agreementForm, deposit_account_id: e.target.value })}
+                      >
+                        <option value="">Select account</option>
+                        {cashBankAccounts.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.name}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                  </div>
+                  <PaymentDetailsFields
+                    idPrefix="dep"
+                    mode={agreementForm.deposit_mode}
+                    value={agreementForm.deposit_details}
+                    onChange={(patch) =>
+                      setAgreementForm({
+                        ...agreementForm,
+                        deposit_details: { ...agreementForm.deposit_details, ...patch },
+                      })
+                    }
+                  />
+                  {agreementForm.deposit_mode === "Cheque" && (
+                    <div className="grid grid-cols-2 gap-4">
+                      <div>
+                        <Label htmlFor="dep_cheque_date">Cheque Date</Label>
+                        <Input
+                          id="dep_cheque_date"
+                          type="date"
+                          value={agreementForm.deposit_cheque_date}
+                          onChange={(e) => setAgreementForm({ ...agreementForm, deposit_cheque_date: e.target.value })}
+                        />
+                      </div>
+                      <div>
+                        <Label htmlFor="dep_cash_date">Cash Date (reminder)</Label>
+                        <Input
+                          id="dep_cash_date"
+                          type="date"
+                          required
+                          value={agreementForm.deposit_cheque_clearing_date}
+                          onChange={(e) =>
+                            setAgreementForm({ ...agreementForm, deposit_cheque_clearing_date: e.target.value })
+                          }
+                        />
+                      </div>
+                    </div>
+                  )}
+                  <p className="text-xs text-slate-400">
+                    Saved as a Security Deposit receipt (a liability, not rent income). A cheque starts Pending
+                    and can be marked Cleared or Bounced from the agreement.
+                  </p>
+                </>
+              )}
+              {!agreementForm.deposit_now && (
+                <p className="text-xs text-slate-400">
+                  Leave unticked if it will be paid later — record it from the agreement when it comes.
+                </p>
+              )}
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-4">
             <div>
@@ -1018,6 +1198,7 @@ export default function RentalsPage() {
                 <p className="font-medium text-navy-900 dark:text-slate-100">
                   PKR {Number(detailAgreement.monthly_rent).toLocaleString()}
                 </p>
+                <p className="text-xs text-slate-400">Paid by {detailAgreement.rent_payment_mode}</p>
               </div>
               <div>
                 <p className="text-xs text-slate-400">Security Deposit</p>
