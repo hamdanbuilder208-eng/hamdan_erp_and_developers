@@ -55,6 +55,8 @@ type InventoryTab =
   | "stock";
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
+// Today on the user's own clock (todayIso is UTC, a day behind before 5 am in Pakistan).
+const localTodayIso = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 
 const errorMessage = (err: unknown, fallback: string) => {
   const detail = (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
@@ -277,6 +279,7 @@ export default function MaterialInventoryPage() {
     warehouse_id: "",
     project_id: "",
     payment_account_id: "",
+    grn_date: localTodayIso(),
     received_by: "",
     narration: "",
     po_id: "",
@@ -335,7 +338,7 @@ export default function MaterialInventoryPage() {
     mutationFn: async () =>
       (
         await api.post<GRN>("/inventory/grn", {
-          grn_date: todayIso(),
+          grn_date: grnForm.grn_date || localTodayIso(),
           vendor_id: Number(grnForm.vendor_id),
           warehouse_id: grnForm.warehouse_id ? Number(grnForm.warehouse_id) : null,
           project_id: grnForm.project_id ? Number(grnForm.project_id) : null,
@@ -2524,15 +2527,28 @@ export default function MaterialInventoryPage() {
             )}
           </div>
 
-          <div>
-            <Label htmlFor="grn_received_by">Received By</Label>
-            <Input
-              id="grn_received_by"
-              required
-              placeholder="Name of the person who took delivery"
-              value={grnForm.received_by}
-              onChange={(e) => setGrnForm({ ...grnForm, received_by: e.target.value })}
-            />
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <Label htmlFor="grn_date">Date Received</Label>
+              <Input
+                id="grn_date"
+                type="date"
+                required
+                max={localTodayIso()}
+                value={grnForm.grn_date}
+                onChange={(e) => setGrnForm({ ...grnForm, grn_date: e.target.value })}
+              />
+            </div>
+            <div>
+              <Label htmlFor="grn_received_by">Received By</Label>
+              <Input
+                id="grn_received_by"
+                required
+                placeholder="Who took delivery"
+                value={grnForm.received_by}
+                onChange={(e) => setGrnForm({ ...grnForm, received_by: e.target.value })}
+              />
+            </div>
           </div>
 
           <div>

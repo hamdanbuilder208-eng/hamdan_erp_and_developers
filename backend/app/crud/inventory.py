@@ -410,7 +410,8 @@ def list_grns(db: Session, project_id: int | None = None, vendor_id: int | None 
         query = query.filter(GRN.project_id == project_id)
     if vendor_id is not None:
         query = query.filter(GRN.vendor_id == vendor_id)
-    return query.order_by(GRN.id.desc()).all()
+    # Newest date first, so a back-dated GRN sits among its own dates.
+    return query.order_by(GRN.grn_date.desc(), GRN.id.desc()).all()
 
 
 def get_grn(db: Session, grn_id: int) -> GRN | None:

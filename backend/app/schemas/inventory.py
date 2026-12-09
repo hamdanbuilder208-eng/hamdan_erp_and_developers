@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -200,6 +200,10 @@ class GRNCreate(GRNBase):
             raise ValueError("Choose a warehouse or a project to receive this material into")
         if (self.amount_paid is None or self.amount_paid > 0) and not self.payment_account_id:
             raise ValueError("Choose the cash / bank account the payment was made from")
+        # Back-dating is fine; a future date isn't. One day of slack because the
+        # server runs on UTC while Pakistan is 5 hours ahead.
+        if self.grn_date > date.today() + timedelta(days=1):
+            raise ValueError("GRN date can't be in the future")
         return self
 
 

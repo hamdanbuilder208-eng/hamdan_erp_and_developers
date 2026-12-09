@@ -358,6 +358,32 @@ def test_grn_keeps_who_received_it(db, vendor, warehouse, material, material_sto
     assert blank.received_by is None
 
 
+def test_grn_can_be_back_dated_but_not_future_dated(
+    db, vendor, warehouse, material, material_stock_account, cash_account
+):
+    from datetime import date, timedelta
+
+    old_date = TODAY - timedelta(days=40)
+    grn = inventory_crud.create_grn(db, _grn(vendor, warehouse, cash_account, material, 5, 100, grn_date=old_date))
+    assert grn.grn_date == old_date
+    assert db.get(Voucher, grn.voucher_id).voucher_date == old_date
+    ledger = db.query(StockLedger).filter(StockLedger.ref_type == StockRefType.GRN).first()
+    assert ledger.movement_date == old_date
+
+    with pytest.raises(ValueError, match="future"):
+        _grn(vendor, warehouse, cash_account, material, 5, 100, grn_date=date.today() + timedelta(days=5))
+
+
+def test_grn_list_is_newest_date_first(db, vendor, warehouse, material, material_stock_account, cash_account):
+    from datetime import timedelta
+
+    recent = inventory_crud.create_grn(db, _grn(vendor, warehouse, cash_account, material, 1, 100))
+    back_dated = inventory_crud.create_grn(
+        db, _grn(vendor, warehouse, cash_account, material, 1, 100, grn_date=TODAY - timedelta(days=10))
+    )
+    assert [g.id for g in inventory_crud.list_grns(db)] == [recent.id, back_dated.id]
+
+
 def test_grn_paid_in_full_by_default(db, vendor, warehouse, material, material_stock_account, cash_account):
     grn = inventory_crud.create_grn(db, _grn(vendor, warehouse, cash_account, material, 10, 100))
     assert grn.payment_status == "Paid"
