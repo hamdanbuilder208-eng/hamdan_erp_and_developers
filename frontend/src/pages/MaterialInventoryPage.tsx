@@ -21,7 +21,7 @@ import {
   emptyPaymentMode,
   paymentModePayload,
 } from "../components/payments/PaymentDetailsFields";
-import { QrImage } from "../components/ui/QrImage";
+import { QrImage, printQrLabel } from "../components/ui/QrImage";
 import { QrScannerModal } from "../components/ui/QrScannerModal";
 import { Badge, PurchaseOrderStatusBadge, MaterialIssueStatusBadge } from "../components/ui/Badge";
 import { TableRowsSkeleton } from "../components/ui/Skeleton";
@@ -2177,7 +2177,16 @@ export default function MaterialInventoryPage() {
                 {qrMaterial.material_code} · {qrMaterial.unit_of_measure}
               </p>
             </div>
-            <Button variant="secondary" onClick={() => window.print()}>
+            <Button
+              variant="secondary"
+              onClick={() =>
+                printQrLabel(
+                  `${window.location.origin}/material-inventory?tab=stock&material=${qrMaterial.id}`,
+                  qrMaterial.name,
+                  `${qrMaterial.material_code} · ${qrMaterial.unit_of_measure}`,
+                )
+              }
+            >
               <Printer className="h-4 w-4" />
               Print
             </Button>
