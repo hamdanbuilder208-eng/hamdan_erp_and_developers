@@ -23,6 +23,7 @@ from app.models.booking_agent import BookingAgent
 from app.models.commission_payout import CommissionPayout
 from app.models.contractor import ContractAgreement, Contractor, ContractorBill, ContractorPayment
 from app.models.partner import Partner, ProjectPartnerShare, PartnerDrawing
+from app.models.unit_partner import UnitPartnerPayout, UnitPartnerShare
 from app.models.refund import Refund, RefundPayment
 from app.models.expense import OfficeExpense, Employee, WagePayment, OwnerPersonalExpense
 from app.models.communication import CommunicationLog
@@ -81,6 +82,8 @@ __all__ = [
     "Partner",
     "ProjectPartnerShare",
     "PartnerDrawing",
+    "UnitPartnerShare",
+    "UnitPartnerPayout",
     "Refund",
     "RefundPayment",
     "OfficeExpense",

@@ -13,6 +13,7 @@ import {
 } from "../components/payments/PaymentDetailsFields";
 import { toast, apiErrorMessage } from "../lib/toast";
 import { confirm } from "../lib/confirm";
+import { PartnerUnitShares } from "../components/bookings/PartnerUnitShares";
 import type { Account, Partner, PartnerContribution, PartnerExpense, PartnerSummary } from "../types";
 
 const emptyForm = {
@@ -551,6 +552,8 @@ export default function PartnersPage() {
                   </tbody>
                 </table>
               </Card>
+
+              <PartnerUnitShares partnerId={selectedPartnerId} />
 
               <Card className="overflow-hidden">
                 <div className="border-b border-slate-100 px-4 py-3 dark:border-navy-800">

@@ -11,6 +11,12 @@ import { SendMessageModal } from "../components/communication/SendMessageModal";
 import { TableRowsSkeleton } from "../components/ui/Skeleton";
 import { toast, apiErrorMessage } from "../lib/toast";
 import { confirm } from "../lib/confirm";
+import {
+  UnitPartnerLinesField,
+  UnitPartnersSection,
+  unitPartnersPayload,
+  type UnitPartnerLine,
+} from "../components/bookings/UnitPartners";
 import type {
   Allottee,
   Booking,
@@ -154,6 +160,7 @@ const emptyForm = {
   commission_mode: "percent" as CommissionForm["commission_mode"],
   agent_commission_percent: "",
   agent_commission_amount: "",
+  unitPartners: [] as UnitPartnerLine[],
 };
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
@@ -388,10 +395,12 @@ export default function BookingsPage() {
           remarks: form.remarks || null,
           booking_agent_id: form.booking_agent_id ? Number(form.booking_agent_id) : null,
           ...commissionPayload(form),
+          unit_partners: unitPartnersPayload(form.unitPartners),
         })
       ).data,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["bookings"] });
+      queryClient.invalidateQueries({ queryKey: ["unit-partners"] });
       queryClient.invalidateQueries({ queryKey: ["units"] });
       setModalOpen(false);
       resetForm();
@@ -888,6 +897,21 @@ export default function BookingsPage() {
           )}
 
           <div className="border-t border-slate-100 dark:border-navy-800 pt-4">
+            <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">
+              Unit Partners (optional)
+            </p>
+            <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">
+              An investor who owns a share of this unit gets their % of every payment the customer makes on it,
+              with their own log.
+            </p>
+            <UnitPartnerLinesField
+              lines={form.unitPartners}
+              onChange={(lines) => setForm((f) => ({ ...f, unitPartners: lines }))}
+              idPrefix="nup"
+            />
+          </div>
+
+          <div className="border-t border-slate-100 dark:border-navy-800 pt-4">
             <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">
               Booking Agent (optional)
             </p>
@@ -1312,6 +1336,8 @@ export default function BookingsPage() {
                 </Button>
               </div>
             </div>
+
+            <UnitPartnersSection bookingId={detailBooking.id} readOnly={detailBooking.status === "Cancelled"} />
 
             <div>
               <div className="mb-2 flex items-center justify-between">

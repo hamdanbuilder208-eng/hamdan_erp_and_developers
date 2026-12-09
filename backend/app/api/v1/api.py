@@ -28,6 +28,7 @@ from app.api.v1.endpoints import (
     reports,
     search,
     unit_categories,
+    unit_partners,
     units,
     uploads,
     users,
@@ -88,6 +89,12 @@ api_router.include_router(
     bookings.router,
     prefix="/bookings",
     tags=["Unit Booking"],
+    dependencies=[Depends(require_module_access("bookings"))],
+)
+api_router.include_router(
+    unit_partners.router,
+    prefix="/unit-partners",
+    tags=["Unit Partners"],
     dependencies=[Depends(require_module_access("bookings"))],
 )
 api_router.include_router(

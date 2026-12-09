@@ -411,6 +411,11 @@ def create_booking(db: Session, booking_in: BookingCreate) -> Booking:
     for charge_in in booking_in.extra_charges:
         _add_extra_charge(db, db_booking, charge_in)
 
+    if booking_in.unit_partners:
+        from app.crud import unit_partner as unit_partner_crud
+
+        unit_partner_crud.set_shares(db, db_booking, booking_in.unit_partners, commit=False)
+
     db.commit()
     return get_booking(db, db_booking.id)
 
@@ -754,6 +759,10 @@ def delete_booking(db: Session, db_booking: Booking) -> None:
             f"This booking has {len(payouts)} commission payout(s) recorded against it that must be "
             f"deleted first (Broker Commissions tab): {refs}"
         )
+    from app.crud import unit_partner as unit_partner_crud
+
+    unit_partner_crud.delete_shares_for_booking(db, db_booking.id)
+
     # Transfer history is just an audit trail with no delete UI of its own —
     # cascade it silently rather than making deletion impossible.
     db.query(BookingTransfer).filter(BookingTransfer.booking_id == db_booking.id).delete()

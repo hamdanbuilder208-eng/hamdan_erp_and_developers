@@ -504,6 +504,57 @@ export interface Partner {
   linked_account: Account | null;
 }
 
+/** A partner who owns a share of one booked unit — earns their % of every customer payment on it. */
+export interface UnitPartnerShare {
+  id: number;
+  booking_id: number;
+  booking_ref_no: string;
+  booking_status: string;
+  project_id: number;
+  project_name: string;
+  unit_number: string;
+  allottee_name: string;
+  partner_id: number;
+  partner_code: string;
+  partner_name: string;
+  share_percent: number;
+  investment_amount: number;
+  narration: string | null;
+  /** Customer payments that count (cheques only once cleared). */
+  received_total: number;
+  pending_cheques_total: number;
+  earned: number;
+  paid: number;
+  balance: number;
+}
+
+export interface UnitPartnerPayout extends PaymentModeRecord {
+  id: number;
+  payout_no: string;
+  payout_date: string;
+  share_id: number;
+  credit_account_id: number;
+  voucher_id: number | null;
+  amount: number;
+  narration: string | null;
+  credit_account: Account;
+}
+
+export interface UnitPartnerLog {
+  share: UnitPartnerShare;
+  receipts: {
+    receipt_id: number;
+    receipt_no: string;
+    receipt_date: string;
+    mode_of_payment: string;
+    cheque_status: string | null;
+    amount: number;
+    share_amount: number;
+    counted: boolean;
+  }[];
+  payouts: UnitPartnerPayout[];
+}
+
 export interface ProjectPartnerShare {
   id: number;
   project_id: number;

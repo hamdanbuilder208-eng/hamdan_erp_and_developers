@@ -7,6 +7,7 @@ from app.schemas.allottee import AllotteeOut
 from app.schemas.booking_agent import BookingAgentOut
 from app.schemas.project import ProjectOut
 from app.schemas.unit import UnitOut
+from app.schemas.unit_partner import UnitPartnerShareIn
 
 
 class PaymentScheduleLineOut(BaseModel):
@@ -111,6 +112,8 @@ class BookingCreate(BookingBase):
     one_shot: bool = False
     # Due date of the down payment line; defaults to booking_date.
     down_payment_date: date | None = None
+    # Partners who own a share of this unit — each gets their % of every payment.
+    unit_partners: list[UnitPartnerShareIn] = []
 
 
 class BookingScheduleLineEdit(BaseModel):
