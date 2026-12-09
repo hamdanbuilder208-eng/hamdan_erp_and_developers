@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "./components/ui/Toaster";
 import { ConfirmDialog } from "./components/ui/ConfirmDialog";
+import { UpdateBanner } from "./components/UpdateBanner";
 import { AppShell } from "./components/layout/AppShell";
 import { ProtectedRoute } from "./routes/ProtectedRoute";
 import LoginPage from "./pages/LoginPage";
@@ -73,6 +74,7 @@ export default function App() {
     <QueryClientProvider client={queryClient}>
       <Toaster />
       <ConfirmDialog />
+      <UpdateBanner />
       <BrowserRouter>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
