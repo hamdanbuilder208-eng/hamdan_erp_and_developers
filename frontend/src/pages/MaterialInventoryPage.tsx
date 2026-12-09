@@ -277,6 +277,7 @@ export default function MaterialInventoryPage() {
     warehouse_id: "",
     project_id: "",
     payment_account_id: "",
+    received_by: "",
     narration: "",
     po_id: "",
     // Paid in full now, partly (amount_paid), or on credit; the rest is owed to the vendor.
@@ -350,6 +351,7 @@ export default function MaterialInventoryPage() {
                 ? 0
                 : Number(grnForm.amount_paid) || 0,
           payment_due_date: grnForm.payment_status !== "Paid" ? grnForm.payment_due_date || null : null,
+          received_by: grnForm.received_by.trim() || null,
           narration: grnForm.narration || null,
           ...paymentModePayload(grnForm),
           lines: grnLines
@@ -1265,6 +1267,11 @@ export default function MaterialInventoryPage() {
                       : g.project
                         ? `${g.project.project_name} (direct to site)`
                         : "—"}
+                    {g.received_by && (
+                      <div className="mt-0.5 text-xs text-slate-400 dark:text-slate-500">
+                        Received by {g.received_by}
+                      </div>
+                    )}
                   </td>
                   <td className="px-5 py-3">
                     <Badge tone={g.voucher_id ? "success" : "warning"}>
@@ -2515,6 +2522,17 @@ export default function MaterialInventoryPage() {
                 will be owed to the vendor (Accounts Payable). Pay it later with the "Pay" button on this GRN.
               </p>
             )}
+          </div>
+
+          <div>
+            <Label htmlFor="grn_received_by">Received By</Label>
+            <Input
+              id="grn_received_by"
+              required
+              placeholder="Name of the person who took delivery"
+              value={grnForm.received_by}
+              onChange={(e) => setGrnForm({ ...grnForm, received_by: e.target.value })}
+            />
           </div>
 
           <div>

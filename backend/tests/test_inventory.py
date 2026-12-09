@@ -348,6 +348,16 @@ def _voucher_lines(db, voucher_id):
     return {(l.account_id, float(l.debit), float(l.credit)) for l in voucher.lines}
 
 
+def test_grn_keeps_who_received_it(db, vendor, warehouse, material, material_stock_account, cash_account):
+    grn = inventory_crud.create_grn(
+        db, _grn(vendor, warehouse, cash_account, material, 5, 100, received_by="  Aslam (store)  ")
+    )
+    assert grn.received_by == "Aslam (store)"
+
+    blank = inventory_crud.create_grn(db, _grn(vendor, warehouse, cash_account, material, 5, 100, received_by="  "))
+    assert blank.received_by is None
+
+
 def test_grn_paid_in_full_by_default(db, vendor, warehouse, material, material_stock_account, cash_account):
     grn = inventory_crud.create_grn(db, _grn(vendor, warehouse, cash_account, material, 10, 100))
     assert grn.payment_status == "Paid"

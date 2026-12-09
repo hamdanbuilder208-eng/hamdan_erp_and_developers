@@ -450,6 +450,7 @@ def create_grn(db: Session, grn_in: GRNCreate) -> GRN:
         total_amount=total_amount,
         amount_paid_now=paid_now,
         payment_due_date=grn_in.payment_due_date if owed > 0 else None,
+        received_by=(grn_in.received_by or "").strip() or None,
         narration=grn_in.narration,
     )
     apply_payment_mode(db_grn, grn_in)

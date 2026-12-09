@@ -187,6 +187,7 @@ function GRNPrint({ id }: { id: string }) {
     >
       <Row label="Vendor" value={data.vendor.name} />
       <Row label="Project" value={data.project?.project_name ?? "General (Company-wide)"} />
+      <Row label="Received By" value={data.received_by || "—"} />
       <Row label="Payment" value={`${data.payment_status} — PKR ${data.paid_amount.toLocaleString()} of ${data.total_amount.toLocaleString()}`} />
       {data.balance > 0 && (
         <Row

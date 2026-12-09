@@ -180,6 +180,8 @@ class GRNBase(PaymentModeFields):
     payment_account_id: int | None = None
     # Date the rest is due to the vendor, when not paid in full on receipt.
     payment_due_date: date | None = None
+    # Who took delivery of the material (store keeper / site in-charge).
+    received_by: str | None = None
     narration: str | None = None
 
 

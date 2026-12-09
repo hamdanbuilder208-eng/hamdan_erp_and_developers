@@ -1060,6 +1060,8 @@ export interface GRN extends PaymentModeRecord {
   payment_account_id: number | null;
   total_amount: number;
   voucher_id: number | null;
+  /** Who took delivery of the material. */
+  received_by: string | null;
   narration: string | null;
   vendor: Vendor;
   warehouse: Warehouse | null;

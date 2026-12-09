@@ -115,6 +115,8 @@ class GRN(Base, PaymentModeMixin, TimestampMixin):
     # settled later through GRNPayment rows.
     amount_paid_now: Mapped[float] = mapped_column(Numeric(18, 2), default=0)
     payment_due_date: Mapped[date | None] = mapped_column(Date)
+    # Who took delivery of the material (store keeper / site in-charge).
+    received_by: Mapped[str | None] = mapped_column(String(150))
     narration: Mapped[str | None] = mapped_column(Text)
 
     vendor: Mapped["Vendor"] = relationship()
