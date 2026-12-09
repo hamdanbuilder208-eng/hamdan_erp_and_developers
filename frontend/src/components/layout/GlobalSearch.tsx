@@ -1,5 +1,5 @@
 import * as React from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Search, X } from "lucide-react";
 import { api } from "../../lib/api";
@@ -14,6 +14,7 @@ interface SearchResult {
 
 export function GlobalSearch() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [query, setQuery] = React.useState("");
   const [debounced, setDebounced] = React.useState("");
   const [open, setOpen] = React.useState(false);
@@ -51,7 +52,13 @@ export function GlobalSearch() {
   }, [results]);
 
   const handleSelect = (r: SearchResult) => {
-    navigate(r.url);
+    // On Receipts, a customer or booking narrows the receipts list to it
+    // instead of leaving for the Customers / Bookings page.
+    if (location.pathname === "/receipts" && (r.category === "Customer" || r.category === "Booking")) {
+      navigate(`/receipts?q=${encodeURIComponent(r.title)}`);
+    } else {
+      navigate(r.url);
+    }
     setQuery("");
     setDebounced("");
     setOpen(false);

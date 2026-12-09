@@ -9,9 +9,12 @@ import {
   Plus,
   Printer,
   Receipt as ReceiptIcon,
+  Search,
   Trash2,
+  X,
   XCircle,
 } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
@@ -90,6 +93,20 @@ export default function ReceiptsPage() {
   const [filterProjectId, setFilterProjectId] = React.useState("");
   const [view, setView] = React.useState<"receipts" | "forwards">("receipts");
   const [forwardSearch, setForwardSearch] = React.useState("");
+  // ?q= comes from the top search bar when a customer or booking is picked
+  // while on this page.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const receiptSearch = searchParams.get("q") ?? "";
+  const setReceiptSearch = (q: string) =>
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (q) next.set("q", q);
+        else next.delete("q");
+        return next;
+      },
+      { replace: true },
+    );
 
   const { data: receipts, isLoading } = useQuery({
     queryKey: ["receipts", filterProjectId],
@@ -402,6 +419,28 @@ export default function ReceiptsPage() {
   }, [receipts, forwardSearch]);
   const forwardCount = (receipts ?? []).reduce((n, r) => n + (r.forwards ?? []).length, 0);
 
+  const searchTerms = receiptSearch.toLowerCase().split(/\s+/).filter(Boolean);
+  const visibleReceipts = (receipts ?? []).filter((r) => {
+    if (searchTerms.length === 0) return true;
+    const hay = [
+      r.receipt_no,
+      r.receipt_date,
+      r.booking.booking_ref_no,
+      r.booking.unit.unit_number,
+      r.booking.allottee.name,
+      r.booking.allottee.mobile,
+      r.booking.allottee.cnic,
+      r.booking.project.project_name,
+      r.mode_of_payment,
+      paymentDetailsSummary(r.mode_of_payment, r),
+      String(r.amount),
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+    return searchTerms.every((t) => hay.includes(t));
+  });
+
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between">
@@ -447,6 +486,27 @@ export default function ReceiptsPage() {
             </option>
           ))}
         </Select>
+        {view === "receipts" && (
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Input
+              value={receiptSearch}
+              onChange={(e) => setReceiptSearch(e.target.value)}
+              placeholder="Search customer, booking, unit, receipt #…"
+              className="w-80 pl-9 pr-8"
+            />
+            {receiptSearch && (
+              <button
+                type="button"
+                onClick={() => setReceiptSearch("")}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                aria-label="Clear search"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        )}
         {view === "forwards" && (
           <Input
             value={forwardSearch}
@@ -558,7 +618,14 @@ export default function ReceiptsPage() {
                 </td>
               </tr>
             )}
-            {receipts?.map((r) => (
+            {!isLoading && (receipts?.length ?? 0) > 0 && visibleReceipts.length === 0 && (
+              <tr>
+                <td colSpan={8} className="px-5 py-10 text-center text-slate-400 dark:text-slate-500">
+                  No receipts match "{receiptSearch}".
+                </td>
+              </tr>
+            )}
+            {visibleReceipts.map((r) => (
               <tr key={r.id} className="transition-colors hover:bg-slate-100 dark:hover:bg-navy-800">
                 <td className="px-5 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">{r.receipt_no}</td>
                 <td className="px-5 py-3 text-slate-500 dark:text-slate-400">{r.receipt_date}</td>
