@@ -4,7 +4,7 @@ import { Printer } from "lucide-react";
 import { api } from "../lib/api";
 import { Button } from "../components/ui/Button";
 import { AccountantSignature } from "../components/print/SignatureBlock";
-import hamdanIcon from "../assets/hamdan-icon-transparent.png";
+import hamdanIcon from "../assets/hamdan-logo-print.png";
 import { paymentDetailsSummary } from "../components/payments/PaymentDetailsFields";
 import type { CompanySettings, Receipt } from "../types";
 
@@ -85,7 +85,7 @@ export default function ReceiptPrintPage() {
       <div className="mx-auto w-full max-w-[210mm] bg-white p-10 shadow-sm print:shadow-none print:p-6">
         <div className="flex items-start justify-between border-b border-slate-200 pb-5">
           <div className="flex items-center gap-3">
-            <img src={hamdanIcon} alt="Hamdan" className="h-14 w-auto shrink-0" />
+            <img src={hamdanIcon} alt="Hamdan Builders & Developers" className="h-20 w-auto shrink-0 rounded-md" />
             <p className="text-lg font-bold text-navy-950">
               {companySettings?.company_name ?? "Hamdan Builders and Developers"}
             </p>

@@ -2,7 +2,7 @@ import * as React from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft, Printer, RotateCcw } from "lucide-react";
 import { Button } from "../components/ui/Button";
-import hamdanIcon from "../assets/hamdan-icon-transparent.png";
+import hamdanIcon from "../assets/hamdan-logo-print.png";
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
@@ -80,7 +80,7 @@ export default function PaymentSlipPage() {
       <div className="mx-auto w-full max-w-[210mm] border border-slate-300 bg-white p-10 text-sm shadow-sm sm:p-14 print:border-0 print:p-10 print:shadow-none">
         <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4 border-b-2 border-[#2d2a6b] pb-5">
           <div className="flex items-center gap-3">
-            <img src={hamdanIcon} alt="Hamdan" className="h-16 w-auto shrink-0" />
+            <img src={hamdanIcon} alt="Hamdan Builders & Developers" className="h-20 w-auto shrink-0 rounded-md" />
             <div>
               <p
                 className="text-2xl font-black leading-tight tracking-wide text-[#96690f]"
