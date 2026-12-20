@@ -13,9 +13,11 @@ export async function printQrLabel(url: string, title: string, subtitle?: string
   document.body.appendChild(iframe);
   const doc = iframe.contentDocument!;
   doc.open();
-  doc.write(`<!doctype html><html><head><title>${escapeHtml(title)}</title><style>
-    @page { margin: 12mm; }
-    body { margin: 0; font-family: system-ui, sans-serif; text-align: center; color: #0d0f13; }
+  // No page margin and a blank title: browsers print their header/footer
+  // (page title, URL, date) only in the page margin, so this keeps just the label.
+  doc.write(`<!doctype html><html><head><title> </title><style>
+    @page { margin: 0; }
+    body { margin: 0; padding: 12mm; font-family: system-ui, sans-serif; text-align: center; color: #0d0f13; }
     img { width: 60mm; height: 60mm; display: block; margin: 0 auto; }
     .t { margin-top: 3mm; font-size: 14pt; font-weight: 700; }
     .s { margin-top: 1mm; font-size: 10pt; font-family: ui-monospace, monospace; color: #555; }
