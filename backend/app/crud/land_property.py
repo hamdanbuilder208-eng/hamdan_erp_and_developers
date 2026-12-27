@@ -6,13 +6,32 @@ from sqlalchemy.orm import Session, joinedload
 from app.core.payment_details import apply_payment_details
 from app.core.sequences import next_sequence_number
 from app.models.booking import PaymentMode
-from app.models.land_property import LandProperty, LandPropertyPayment, LandPropertyStatus
+from app.models.land_property import (
+    LandProperty,
+    LandPropertyPartner,
+    LandPropertyPayment,
+    LandPropertyStatus,
+    ProfitShareMethod,
+)
+from app.models.partner import Partner
 from app.models.receipt import ChequeStatus
-from app.schemas.land_property import LandPropertyCreate, LandPropertyPaymentCreate, LandPropertyUpdate
+from app.schemas.land_property import (
+    LandPropertyCreate,
+    LandPropertyPartnerIn,
+    LandPropertyPaymentCreate,
+    LandPropertyUpdate,
+)
 
 
 def _next_property_ref_no(db: Session) -> str:
     return next_sequence_number(db, LandProperty.property_ref_no, "LND-", 5)
+
+
+def _load_options():
+    return (
+        joinedload(LandProperty.payments),
+        joinedload(LandProperty.partners).joinedload(LandPropertyPartner.partner),
+    )
 
 
 def list_land_properties(
@@ -21,7 +40,7 @@ def list_land_properties(
     status: str | None = None,
     area_location: str | None = None,
 ) -> list[LandProperty]:
-    query = db.query(LandProperty).options(joinedload(LandProperty.payments))
+    query = db.query(LandProperty).options(*_load_options())
     if property_type is not None:
         query = query.filter(LandProperty.property_type == property_type)
     if status is not None:
@@ -34,38 +53,109 @@ def list_land_properties(
 def get_land_property(db: Session, property_id: int) -> LandProperty | None:
     return (
         db.query(LandProperty)
-        .options(joinedload(LandProperty.payments))
+        .options(*_load_options())
         .filter(LandProperty.id == property_id)
+        .populate_existing()
         .first()
     )
 
 
+def list_partner_options(db: Session) -> list[Partner]:
+    """The investor/partner pool, for choosing who shares a property."""
+    return db.query(Partner).order_by(Partner.name).all()
+
+
+def _total_cost(db_property: LandProperty) -> float:
+    return round(float(db_property.purchase_rate or 0) + float(db_property.purchase_expenses or 0), 2)
+
+
+def _set_partners(
+    db: Session, db_property: LandProperty, partners_in: list[LandPropertyPartnerIn]
+) -> None:
+    """Replace who owns the property. An empty list means the company owns it
+    outright. Otherwise the investments must add up to the total cost and,
+    with the Custom method, the profit shares to 100%."""
+    db_property.partners.clear()
+    db.flush()
+    if not partners_in:
+        return
+
+    company_rows = [p for p in partners_in if p.partner_id is None]
+    partner_ids = [p.partner_id for p in partners_in if p.partner_id is not None]
+    if len(company_rows) > 1:
+        raise ValueError("The company can only be listed once")
+    if not partner_ids:
+        raise ValueError("Add at least one investor for a partnership")
+    if len(set(partner_ids)) != len(partner_ids):
+        raise ValueError("The same investor is listed twice")
+    found = {p.id for p in db.query(Partner).filter(Partner.id.in_(partner_ids)).all()}
+    if missing := [pid for pid in partner_ids if pid not in found]:
+        raise ValueError(f"Partner #{missing[0]} not found")
+
+    total_investment = round(sum(p.investment_amount for p in partners_in), 2)
+    if total_investment <= 0:
+        raise ValueError("Enter how much each partner invested")
+    total_cost = _total_cost(db_property)
+    if total_cost > 0 and abs(total_investment - total_cost) > 1:
+        raise ValueError(
+            f"Investments add up to PKR {total_investment:,.0f} but the total cost "
+            f"(purchase + expenses) is PKR {total_cost:,.0f} — they must match"
+        )
+
+    if db_property.profit_share_method == ProfitShareMethod.CUSTOM.value:
+        if any(p.profit_share_percent is None for p in partners_in):
+            raise ValueError("Enter a profit share % for every partner")
+        total_percent = round(sum(p.profit_share_percent for p in partners_in), 2)
+        if abs(total_percent - 100) > 0.01:
+            raise ValueError(f"Profit shares add up to {total_percent:g}% — they must add up to 100%")
+        percents = [p.profit_share_percent for p in partners_in]
+    else:
+        percents = [round(p.investment_amount / total_investment * 100, 2) for p in partners_in]
+
+    for p, percent in zip(partners_in, percents):
+        db_property.partners.append(
+            LandPropertyPartner(
+                partner_id=p.partner_id,
+                investment_amount=round(p.investment_amount, 2),
+                profit_share_percent=percent,
+            )
+        )
+
+
+def _apply_fields(db_property: LandProperty, fields: dict) -> None:
+    for field, value in fields.items():
+        if field == "profit_share_method" and value is not None:
+            value = ProfitShareMethod(value).value
+        setattr(db_property, field, value)
+
+
 def create_land_property(db: Session, property_in: LandPropertyCreate) -> LandProperty:
-    db_property = LandProperty(
-        property_ref_no=_next_property_ref_no(db),
-        **property_in.model_dump(),
-    )
+    fields = property_in.model_dump(exclude={"partners"})
+    db_property = LandProperty(property_ref_no=_next_property_ref_no(db))
+    _apply_fields(db_property, fields)
     db.add(db_property)
+    db.flush()
+    _set_partners(db, db_property, property_in.partners)
     db.commit()
-    db.refresh(db_property)
-    return db_property
+    return get_land_property(db, db_property.id)
 
 
 def update_land_property(
     db: Session, db_property: LandProperty, property_in: LandPropertyUpdate
 ) -> LandProperty:
     changes = property_in.model_dump(exclude_unset=True)
+    partners_in = changes.pop("partners", None)
     # A property marked Sold must carry the price it actually sold for — the
     # buyer's "remaining" is measured against it, not the originally hoped-for rate.
     new_status = changes.get("status", db_property.status)
     new_sale_rate = changes.get("sale_rate", db_property.sale_rate)
     if new_status == LandPropertyStatus.SOLD and not (new_sale_rate and float(new_sale_rate) > 0):
         raise ValueError("Enter the actual sale price to mark this property as Sold")
-    for field, value in changes.items():
-        setattr(db_property, field, value)
+    _apply_fields(db_property, changes)
+    if partners_in is not None:
+        _set_partners(db, db_property, property_in.partners)
     db.commit()
-    db.refresh(db_property)
-    return db_property
+    return get_land_property(db, db_property.id)
 
 
 def delete_land_property(db: Session, db_property: LandProperty) -> None:

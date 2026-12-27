@@ -1020,6 +1020,23 @@ export interface PendingLandCheque extends LandPropertyPayment {
   land_property_location: string;
 }
 
+export type ProfitShareMethod = "By Investment" | "Custom";
+
+/** One owner's stake in a property bought in partnership; partner_id null = the company. */
+export interface LandPropertyPartner {
+  id: number;
+  partner_id: number | null;
+  partner_name: string;
+  investment_amount: number;
+  profit_share_percent: number;
+}
+
+export interface PartnerOption {
+  id: number;
+  partner_code: string;
+  name: string;
+}
+
 export interface LandProperty {
   id: number;
   property_ref_no: string;
@@ -1027,14 +1044,23 @@ export interface LandProperty {
   area_location: string;
   size_number: number;
   size_unit: SizeUnit;
+  plot_file_no: string | null;
   owner_vendor: string | null;
+  purchase_date: string | null;
   purchase_rate: number | null;
+  purchase_expenses: number;
   sale_rate: number | null;
+  sale_expenses: number;
+  buyer_name: string | null;
+  sale_date: string | null;
   status: LandPropertyStatus;
   seller_payment_due_date: string | null;
   buyer_payment_due_date: string | null;
   remarks: string | null;
+  profit_share_method: ProfitShareMethod;
   payments: LandPropertyPayment[];
+  /** Empty: the company owns it outright. */
+  partners: LandPropertyPartner[];
 }
 
 export interface Vendor {

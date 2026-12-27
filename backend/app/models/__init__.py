@@ -7,7 +7,7 @@ from app.models.project import (
     ProjectPaymentTemplateLine,
 )
 from app.models.unit import Unit, UnitCategory
-from app.models.land_property import LandProperty, LandPropertyPayment
+from app.models.land_property import LandProperty, LandPropertyPartner, LandPropertyPayment
 from app.models.allottee import Allottee
 from app.models.account import Account
 from app.models.voucher import Voucher, VoucherLine
@@ -61,6 +61,7 @@ __all__ = [
     "Unit",
     "LandProperty",
     "LandPropertyPayment",
+    "LandPropertyPartner",
     "Allottee",
     "Account",
     "Voucher",

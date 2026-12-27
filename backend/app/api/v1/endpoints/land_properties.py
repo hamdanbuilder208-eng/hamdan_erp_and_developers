@@ -14,6 +14,7 @@ from app.schemas.land_property import (
     LandPropertyPaymentOut,
     LandPropertyPaymentWithPropertyOut,
     LandPropertyUpdate,
+    PartnerOption,
 )
 from app.schemas.receipt import ChequeStatusUpdate
 
@@ -58,9 +59,18 @@ def list_land_properties(
     )
 
 
+@router.get("/partner-options", response_model=list[PartnerOption])
+def list_partner_options(db: Session = Depends(get_db)):
+    """The investor/partner pool, for choosing who shares a property."""
+    return land_crud.list_partner_options(db)
+
+
 @router.post("/", response_model=LandPropertyOut, status_code=status.HTTP_201_CREATED)
 def create_land_property(property_in: LandPropertyCreate, db: Session = Depends(get_db)):
-    return land_crud.create_land_property(db, property_in)
+    try:
+        return land_crud.create_land_property(db, property_in)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 @router.put("/{property_id}", response_model=LandPropertyOut)

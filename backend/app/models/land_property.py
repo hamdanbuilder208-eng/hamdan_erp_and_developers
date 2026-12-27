@@ -1,7 +1,7 @@
 import enum
 from datetime import date
 
-from sqlalchemy import Date, Enum, ForeignKey, Numeric, String, Text
+from sqlalchemy import Date, Enum, ForeignKey, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base_class import Base, TimestampMixin
@@ -53,9 +53,24 @@ class LandProperty(Base, TimestampMixin):
     size_number: Mapped[float] = mapped_column(Numeric(12, 2), default=0)
     size_unit: Mapped[SizeUnit] = mapped_column(Enum(SizeUnit), default=SizeUnit.SQ_YD)
 
+    plot_file_no: Mapped[str | None] = mapped_column(String(60))
     owner_vendor: Mapped[str | None] = mapped_column(String(150))
+    purchase_date: Mapped[date | None] = mapped_column(Date)
     purchase_rate: Mapped[float | None] = mapped_column(Numeric(18, 2))
+    # Transfer fee, commission etc. paid on buying — part of the total cost.
+    purchase_expenses: Mapped[float] = mapped_column(Numeric(18, 2), default=0, server_default="0")
     sale_rate: Mapped[float | None] = mapped_column(Numeric(18, 2))
+    # Filled in when the property is sold.
+    sale_expenses: Mapped[float] = mapped_column(Numeric(18, 2), default=0, server_default="0")
+    buyer_name: Mapped[str | None] = mapped_column(String(150))
+    sale_date: Mapped[date | None] = mapped_column(Date)
+
+    # How profit is split among partners: "By Investment" (each partner's
+    # share of the money put in) or "Custom" (the % agreed in the deal).
+    # A loss is always split by investment.
+    profit_share_method: Mapped[str] = mapped_column(
+        String(20), default="By Investment", server_default="By Investment"
+    )
 
     status: Mapped[LandPropertyStatus] = mapped_column(
         Enum(LandPropertyStatus), default=LandPropertyStatus.AVAILABLE
@@ -72,6 +87,47 @@ class LandProperty(Base, TimestampMixin):
         cascade="all, delete-orphan",
         order_by="LandPropertyPayment.payment_date",
     )
+    # Empty: the company owns it outright. Otherwise one row per owner,
+    # including the company's own share (a row with no partner).
+    partners: Mapped[list["LandPropertyPartner"]] = relationship(
+        back_populates="land_property",
+        cascade="all, delete-orphan",
+        order_by="LandPropertyPartner.id",
+    )
+
+
+class ProfitShareMethod(str, enum.Enum):
+    BY_INVESTMENT = "By Investment"
+    CUSTOM = "Custom"
+
+
+COMPANY_PARTNER_NAME = "Hamdan (Company)"
+
+
+class LandPropertyPartner(Base, TimestampMixin):
+    """One owner's stake in a property bought in partnership: what they put in
+    and their share of the profit when it sells. partner_id is empty for the
+    company's own stake; investors come from the Partners pool."""
+
+    __tablename__ = "land_property_partners"
+    __table_args__ = (
+        UniqueConstraint("land_property_id", "partner_id", name="uq_land_property_partner"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    land_property_id: Mapped[int] = mapped_column(
+        ForeignKey("land_properties.id", ondelete="CASCADE"), nullable=False
+    )
+    partner_id: Mapped[int | None] = mapped_column(ForeignKey("partners.id"))
+    investment_amount: Mapped[float] = mapped_column(Numeric(18, 2), default=0)
+    profit_share_percent: Mapped[float] = mapped_column(Numeric(5, 2), default=0)
+
+    land_property: Mapped["LandProperty"] = relationship(back_populates="partners")
+    partner: Mapped["Partner | None"] = relationship()
+
+    @property
+    def partner_name(self) -> str:
+        return self.partner.name if self.partner else COMPANY_PARTNER_NAME
 
 
 class LandPropertyPayment(Base, PaymentDetailsMixin, TimestampMixin):
