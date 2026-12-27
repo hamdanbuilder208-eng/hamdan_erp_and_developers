@@ -383,6 +383,7 @@ export default function MaterialInventoryPage() {
       queryClient.invalidateQueries({ queryKey: ["purchase-orders"] });
       queryClient.invalidateQueries({ queryKey: ["accounts"] });
       queryClient.invalidateQueries({ queryKey: ["stock"] });
+      queryClient.invalidateQueries({ queryKey: ["stock-by-project"] });
       setGrnModalOpen(false);
       resetGrnForm();
     },
@@ -496,6 +497,7 @@ export default function MaterialInventoryPage() {
       queryClient.invalidateQueries({ queryKey: ["purchase-orders"] });
       queryClient.invalidateQueries({ queryKey: ["accounts"] });
       queryClient.invalidateQueries({ queryKey: ["stock"] });
+      queryClient.invalidateQueries({ queryKey: ["stock-by-project"] });
     },
     onError: (err: unknown) => toast.error(errorMessage(err, "Failed to delete GRN.")),
   });
@@ -584,6 +586,7 @@ export default function MaterialInventoryPage() {
       queryClient.invalidateQueries({ queryKey: ["material-issues"] });
       queryClient.invalidateQueries({ queryKey: ["accounts"] });
       queryClient.invalidateQueries({ queryKey: ["stock"] });
+      queryClient.invalidateQueries({ queryKey: ["stock-by-project"] });
       setIssueModalOpen(false);
       resetIssueForm();
     },
@@ -596,6 +599,7 @@ export default function MaterialInventoryPage() {
       queryClient.invalidateQueries({ queryKey: ["material-issues"] });
       queryClient.invalidateQueries({ queryKey: ["accounts"] });
       queryClient.invalidateQueries({ queryKey: ["stock"] });
+      queryClient.invalidateQueries({ queryKey: ["stock-by-project"] });
     },
     onError: (err: unknown) => toast.error(errorMessage(err, "Failed to delete material issue.")),
   });
@@ -617,6 +621,7 @@ export default function MaterialInventoryPage() {
       queryClient.invalidateQueries({ queryKey: ["material-issues"] });
       queryClient.invalidateQueries({ queryKey: ["accounts"] });
       queryClient.invalidateQueries({ queryKey: ["stock"] });
+      queryClient.invalidateQueries({ queryKey: ["stock-by-project"] });
       setResolveIssue(null);
       setResolutionNote("");
       setResolveRestock(false);
@@ -750,6 +755,7 @@ export default function MaterialInventoryPage() {
       ).data,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["stock"] });
+      queryClient.invalidateQueries({ queryKey: ["stock-by-project"] });
       queryClient.invalidateQueries({ queryKey: ["accounts"] });
       setOpeningWarehouse(null);
       resetOpeningForm();

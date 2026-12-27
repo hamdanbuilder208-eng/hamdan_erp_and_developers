@@ -331,6 +331,55 @@ def test_issue_from_project_site_stock(
     assert last.balance_qty == 100
 
 
+def test_issued_material_no_longer_shows_in_stock(
+    db, vendor, warehouse, material, material_stock_account, consumption_account, cash_account, project
+):
+    """An issue is consumption: once issued, the quantity leaves stock everywhere —
+    it must not reappear as project/site stock."""
+    from app.models.inventory import MaterialIssueStatus
+
+    # Site stock: GRN straight to site, then issue all of it there.
+    inventory_crud.create_grn(
+        db,
+        GRNCreate(
+            grn_date=TODAY,
+            vendor_id=vendor.id,
+            project_id=project.id,
+            payment_account_id=cash_account.id,
+            lines=[GRNLineCreate(material_id=material.id, quantity=100, rate=10)],
+        ),
+    )
+    inventory_crud.create_material_issue(
+        db,
+        MaterialIssueCreate(
+            issue_date=TODAY,
+            project_id=project.id,
+            lines=[MaterialIssueLineCreate(material_id=material.id, quantity=100)],
+        ),
+    )
+    site = inventory_crud.get_project_stock(db, project_id=project.id, material_id=material.id)
+    assert sum(r["balance_qty"] for r in site) == 0
+
+    # Warehouse stock: issue to the project and confirm it was received on site.
+    inventory_crud.create_grn(db, _grn(vendor, warehouse, cash_account, material, 50, 10))
+    issue = inventory_crud.create_material_issue(
+        db,
+        MaterialIssueCreate(
+            issue_date=TODAY,
+            project_id=project.id,
+            warehouse_id=warehouse.id,
+            lines=[MaterialIssueLineCreate(material_id=material.id, quantity=30)],
+        ),
+    )
+    inventory_crud.mark_material_issue_received(db, issue, "Site Engineer")
+    assert issue.status == MaterialIssueStatus.RECEIVED
+
+    wh = inventory_crud.get_stock_balances(db, warehouse_id=warehouse.id, material_id=material.id)
+    assert wh[0]["balance_qty"] == 20
+    site = inventory_crud.get_project_stock(db, project_id=project.id, material_id=material.id)
+    assert sum(r["balance_qty"] for r in site) == 0
+
+
 # GRN on credit and later vendor payments
 
 

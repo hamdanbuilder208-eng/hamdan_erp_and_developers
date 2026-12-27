@@ -1249,32 +1249,16 @@ def get_stock_balances(
 def get_project_stock(
     db: Session, project_id: int | None = None, material_id: int | None = None
 ) -> list[dict]:
-    """Material available at each project/site, combining two sources:
-    (a) warehouse dispatches confirmed received on site (summed from Material
-    Issue lines whose delivery status is Received — not a live perpetual
-    balance, just a running total of what's arrived so far), and
-    (b) material bought and received directly at the site with no warehouse
-    stop (a GRN with no warehouse — a perpetual per-project balance in the
-    stock ledger, same mechanism as warehouse stock but keyed by project)."""
-    issue_query = (
-        db.query(
-            MaterialIssueLine.material_id,
-            MaterialIssue.project_id,
-            func.sum(MaterialIssueLine.quantity).label("qty"),
-            func.sum(MaterialIssueLine.amount).label("value"),
-        )
-        .join(MaterialIssue, MaterialIssue.id == MaterialIssueLine.issue_id)
-        .filter(MaterialIssue.status == MaterialIssueStatus.RECEIVED)
-        .group_by(MaterialIssueLine.material_id, MaterialIssue.project_id)
-    )
-    if project_id is not None:
-        issue_query = issue_query.filter(MaterialIssue.project_id == project_id)
-    if material_id is not None:
-        issue_query = issue_query.filter(MaterialIssueLine.material_id == material_id)
+    """Material still on hand at each project/site: the perpetual per-project
+    balance in the stock ledger (stock held at the site with no warehouse,
+    from a direct-to-site GRN, petty cash purchase, opening stock or a
+    transfer), the same mechanism as warehouse stock but keyed by project.
 
+    A Material Issue is consumption, not stock: it's booked straight to
+    material consumption/wastage and its ledger OUT already lowers the
+    balance it came from. So issued quantities are never added here, or
+    material that's been used up would keep showing as still in stock."""
     totals: dict[tuple[int, int], dict[str, float]] = {}
-    for row_material_id, row_project_id, qty, value in issue_query.all():
-        totals[(row_material_id, row_project_id)] = {"qty": float(qty), "value": float(value)}
 
     direct_subq = (
         db.query(
