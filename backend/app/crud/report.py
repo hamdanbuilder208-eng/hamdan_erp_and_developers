@@ -229,6 +229,15 @@ def get_balance_sheet(
 
     pl = get_profit_loss(db, project_id=project_id, scope=scope)
     retained_earnings = pl.net_profit
+    if not _is_scoped(project_id, scope):
+        # Opening balances on income/expense accounts are profit already
+        # earned/spent before the books started. The asset/liability side
+        # counts its openings, so these must count too or the sheet won't balance.
+        for acc in db.query(Account).filter(
+            Account.nature.in_((AccountNature.REVENUE, AccountNature.EXPENSE))
+        ):
+            retained_earnings += float(acc.opening_credit or 0) - float(acc.opening_debit or 0)
+        retained_earnings = round(retained_earnings, 2)
     total_capital = round(total_capital_before_profit + retained_earnings, 2)
 
     return BalanceSheetReport(

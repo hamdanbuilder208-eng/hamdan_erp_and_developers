@@ -110,3 +110,18 @@ def test_customer_wise_report_computes_balance_per_allottee(db: Session, booking
     assert row.total_booked == float(booking.total_price)
     assert row.total_received == 300_000
     assert row.balance == float(booking.total_price) - 300_000
+
+
+def test_balance_sheet_counts_opening_balances_on_expense_accounts(db: Session):
+    from app.models.account import Account, AccountNature
+
+    # Books started with PKR 10,000 already spent from 100,000 cash.
+    db.add(Account(code="1001", name="Cash", nature=AccountNature.ASSET, opening_debit=90_000))
+    db.add(Account(code="3001", name="Capital", nature=AccountNature.CAPITAL, opening_credit=100_000))
+    db.add(Account(code="5001", name="Rent", nature=AccountNature.EXPENSE, opening_debit=10_000))
+    db.commit()
+
+    assert report_crud.get_trial_balance(db).is_balanced
+    bs = report_crud.get_balance_sheet(db)
+    assert bs.retained_earnings == -10_000
+    assert bs.is_balanced

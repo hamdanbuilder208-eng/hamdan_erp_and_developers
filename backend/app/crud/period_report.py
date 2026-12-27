@@ -17,6 +17,7 @@ from app.models.commission_payout import CommissionPayout
 from app.models.contractor import ContractAgreement, ContractorPayment
 from app.models.expense import OfficeExpense, WagePayment
 from app.models.inventory import GRN, GRNLine, MaterialIssue, MaterialIssueLine
+from app.models.partner import PartnerExpense
 from app.models.petty_cash import PettyCashExpense
 from app.models.receipt import ChequeStatus, Receipt
 from app.models.rental import RentAgreement, RentReceipt, counts_as_rent_received
@@ -183,17 +184,66 @@ def _expenses(db: Session, d_from: date | None, d_to: date | None) -> list[Entry
         q = q.filter(OfficeExpense.expense_date >= d_from)
     if d_to:
         q = q.filter(OfficeExpense.expense_date <= d_to)
-    return [
+    entries = [
         Entry(
             date=e.expense_date,
             amount=float(e.amount),
             project=_project_name(e.project),
             project_id=e.project_id,
             item=e.expense_head.name,
+            party=e.paid_to,
             payment_mode=e.mode_of_payment,
         )
         for e in q.all()
     ]
+
+    # Spent out of a petty cash float (petrol, tea, small site costs...) —
+    # material bought that way is stock, counted under Material Purchases.
+    pq = (
+        db.query(PettyCashExpense)
+        .options(joinedload(PettyCashExpense.project), joinedload(PettyCashExpense.float))
+        .filter(PettyCashExpense.material_id.is_(None))
+    )
+    if d_from:
+        pq = pq.filter(PettyCashExpense.expense_date >= d_from)
+    if d_to:
+        pq = pq.filter(PettyCashExpense.expense_date <= d_to)
+    entries += [
+        Entry(
+            date=e.expense_date,
+            amount=float(e.amount),
+            project=_project_name(e.project),
+            project_id=e.project_id,
+            item=e.description,
+            party=e.float.holder_name if e.float else None,
+            payment_mode="Petty Cash",
+        )
+        for e in pq.all()
+    ]
+
+    # Paid by a partner out of their own pocket on a project's behalf.
+    xq = db.query(PartnerExpense).options(
+        joinedload(PartnerExpense.expense_account),
+        joinedload(PartnerExpense.project),
+        joinedload(PartnerExpense.partner),
+    )
+    if d_from:
+        xq = xq.filter(PartnerExpense.expense_date >= d_from)
+    if d_to:
+        xq = xq.filter(PartnerExpense.expense_date <= d_to)
+    entries += [
+        Entry(
+            date=e.expense_date,
+            amount=float(e.amount),
+            project=_project_name(e.project),
+            project_id=e.project_id,
+            item=e.expense_account.name,
+            party=e.partner.name,
+            payment_mode="Paid by Partner",
+        )
+        for e in xq.all()
+    ]
+    return entries
 
 
 def _contractor_payments(db: Session, d_from: date | None, d_to: date | None) -> list[Entry]:

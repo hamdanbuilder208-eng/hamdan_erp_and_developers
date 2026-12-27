@@ -132,3 +132,26 @@ def test_every_category_runs_with_all_groupings(db: Session, category):
     for group_by in (None, "project", "item", "payment_mode", "party"):
         report = get_period_report(db, category=category, period="month", group_by=group_by)
         assert report.total_amount == 0
+
+
+def test_expenses_include_petty_cash_spending(db: Session):
+    from app.crud import petty_cash as petty_cash_crud
+    from app.schemas.petty_cash import PettyCashExpenseCreate, PettyCashFloatCreate
+
+    db.add(Account(code="5010", name="Office Expenses", nature=AccountNature.EXPENSE))
+    db.commit()
+    float_ = petty_cash_crud.create_float(
+        db, PettyCashFloatCreate(holder_name="Site Supervisor", opening_balance=5_000)
+    )
+    petty_cash_crud.create_expense(
+        db,
+        PettyCashExpenseCreate(
+            expense_date=date(2026, 3, 5), float_id=float_.id, description="Petrol", amount=1_500
+        ),
+    )
+
+    report = get_period_report(db, "expenses", "month")
+    assert report.total_amount == 1_500
+    assert report.items == ["Petrol"]
+    assert report.payment_modes == ["Petty Cash"]
+    assert report.parties == ["Site Supervisor"]
