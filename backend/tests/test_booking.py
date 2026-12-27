@@ -43,6 +43,25 @@ def test_create_booking_marks_unit_as_booked(db: Session, project, unit, allotte
     assert result.total_price == unit.total_price
 
 
+def test_unit_booked_for_investor_is_marked_until_cancelled(db: Session, project, unit, allottee):
+    from app.schemas.unit import UnitOut
+
+    plain = booking_crud.create_booking(db, _booking_in(unit, project, allottee))
+    db.refresh(unit)
+    assert plain.for_investor is False
+    assert UnitOut.model_validate(unit).investor_booked is False
+    booking_crud.update_booking_status(db, plain, BookingStatus.CANCELLED, TODAY)
+
+    result = booking_crud.create_booking(db, _booking_in(unit, project, allottee, for_investor=True))
+    db.refresh(unit)
+    assert result.for_investor is True
+    assert UnitOut.model_validate(unit).investor_booked is True
+
+    booking_crud.update_booking_status(db, result, BookingStatus.CANCELLED, TODAY)
+    db.refresh(unit)
+    assert UnitOut.model_validate(unit).investor_booked is False
+
+
 def test_create_booking_rejects_unavailable_unit(db: Session, project, unit, allottee):
     unit.status = UnitStatus.BOOKED
     db.commit()

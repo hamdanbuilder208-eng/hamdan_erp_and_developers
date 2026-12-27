@@ -1,7 +1,7 @@
 import enum
 from datetime import date
 
-from sqlalchemy import Date, Enum, ForeignKey, Numeric, String, Text
+from sqlalchemy import Boolean, Date, Enum, ForeignKey, Numeric, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base_class import Base, TimestampMixin
@@ -71,6 +71,9 @@ class Booking(Base, TimestampMixin):
     cancellation_voucher_id: Mapped[int | None] = mapped_column(ForeignKey("vouchers.id"))
 
     down_payment_amount: Mapped[float] = mapped_column(Numeric(18, 2), default=0)
+    # The unit was given to an investor in place of money owed to them
+    # (rather than sold to a customer) — shown in its own color on the units grid.
+    for_investor: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
 
     project: Mapped["Project"] = relationship()
     unit: Mapped["Unit"] = relationship()

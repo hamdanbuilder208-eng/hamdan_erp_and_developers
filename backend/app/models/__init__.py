@@ -48,6 +48,23 @@ from app.models.inventory import (
     OpeningStock,
 )
 
+# A unit given to an investor (in place of money owed to them) under a booking
+# that's still live — the units grid shows these in their own color.
+from sqlalchemy import and_ as _and, exists as _exists  # noqa: E402
+from sqlalchemy.orm import column_property as _column_property  # noqa: E402
+
+from app.models.booking import BookingStatus as _BookingStatus  # noqa: E402
+
+Unit.investor_booked = _column_property(
+    _exists().where(
+        _and(
+            Booking.unit_id == Unit.id,
+            Booking.for_investor.is_(True),
+            Booking.status != _BookingStatus.CANCELLED,
+        )
+    )
+)
+
 __all__ = [
     "Role",
     "RoleModulePermission",

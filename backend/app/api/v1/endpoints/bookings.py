@@ -10,6 +10,7 @@ from app.schemas.booking import (
     BookingCreate,
     BookingOut,
     BookingStatusUpdate,
+    BookingForInvestorUpdate,
     BookingTransferCreate,
     BookingTransferOut,
     BookingUpdate,
@@ -84,6 +85,19 @@ def assign_booking_agent(
         agent_in.agent_commission_percent,
         agent_in.agent_commission_amount,
     )
+
+
+@router.put("/{booking_id}/for-investor", response_model=BookingOut)
+def set_booking_for_investor(
+    booking_id: int, flag_in: BookingForInvestorUpdate, db: Session = Depends(get_db)
+):
+    """Marks (or unmarks) a booking as a unit given to an investor."""
+    db_booking = booking_crud.get_booking(db, booking_id)
+    if not db_booking:
+        raise HTTPException(status_code=404, detail="Booking not found")
+    db_booking.for_investor = flag_in.for_investor
+    db.commit()
+    return booking_crud.get_booking(db, booking_id)
 
 
 @router.get("/{booking_id}/transfers", response_model=list[BookingTransferOut])

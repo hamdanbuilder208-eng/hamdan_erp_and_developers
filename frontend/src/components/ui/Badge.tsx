@@ -22,6 +22,7 @@ const badgeVariants = cva(
         neutral: "bg-slate-100 text-slate-600 dark:bg-navy-800 dark:text-slate-300",
         purple: "bg-onhold-50 text-onhold-700",
         teal: "bg-rented-50 text-rented-700",
+        investor: "bg-investor-50 text-investor-700",
       },
     },
     defaultVariants: { tone: "neutral" },

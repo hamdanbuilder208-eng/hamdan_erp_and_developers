@@ -63,6 +63,8 @@ class UnitOut(UnitBase):
     unit_ref_no: str
     total_price: float
     unit_category: UnitCategoryOut | None = None
+    # Booked for an investor (given in place of money owed), shown in its own color.
+    investor_booked: bool = False
 
 
 class UnitBulkGenerate(BaseModel):

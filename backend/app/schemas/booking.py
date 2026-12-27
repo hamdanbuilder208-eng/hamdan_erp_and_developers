@@ -103,6 +103,8 @@ class BookingBase(BaseModel):
     # Fixed PKR commission; when set it's used instead of the percent.
     agent_commission_amount: float | None = None
     down_payment_amount: float = 0
+    # Unit given to an investor in place of money owed to them.
+    for_investor: bool = False
 
 
 class BookingCreate(BookingBase):
@@ -151,6 +153,10 @@ class BookingUpdate(BaseModel):
             raise ValueError("Discount must be less than the price")
         self.remarks = (self.remarks or "").strip() or None
         return self
+
+
+class BookingForInvestorUpdate(BaseModel):
+    for_investor: bool
 
 
 class BookingStatusUpdate(BaseModel):

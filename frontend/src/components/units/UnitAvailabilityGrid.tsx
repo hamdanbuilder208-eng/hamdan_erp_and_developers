@@ -13,18 +13,30 @@ const boxVariants = cva(
         "On-Hold": "border-onhold-500 bg-onhold-100 text-onhold-700",
         Cancelled: "border-danger-500 bg-danger-100 text-danger-600 line-through opacity-80",
         Rented: "border-rented-500 bg-rented-100 text-rented-700",
-      } satisfies Record<UnitStatus, string>,
+        // Booked or sold to an investor in place of money owed to them.
+        Investor: "border-investor-500 bg-investor-100 text-investor-700",
+      } satisfies Record<GridStatus, string>,
     },
   },
 );
 
-const legendItems: { status: UnitStatus; label: string }[] = [
+type GridStatus = UnitStatus | "Investor";
+
+/** An investor's unit shows in its own color while it's booked or sold. */
+function gridStatus(unit: Unit): GridStatus {
+  return unit.investor_booked && unit.status !== "Cancelled" && unit.status !== "Available"
+    ? "Investor"
+    : unit.status;
+}
+
+const legendItems: { status: GridStatus; label: string }[] = [
   { status: "Available", label: "Available" },
   { status: "Booked", label: "Booked" },
   { status: "Sold", label: "Sold" },
   { status: "On-Hold", label: "On-Hold" },
   { status: "Cancelled", label: "Cancelled" },
   { status: "Rented", label: "Rented" },
+  { status: "Investor", label: "Investor" },
 ];
 
 function UnitLabel({ unit }: { unit: Unit }) {
@@ -115,8 +127,8 @@ export function UnitAvailabilityGrid({
                       <button
                         key={unit.id}
                         onClick={() => onSelectUnit(unit)}
-                        title={`${unit.unit_number} · ${unit.unit_category?.name ?? "No category"} · ${unit.status} · PKR ${Number(unit.total_price).toLocaleString()}`}
-                        className={boxVariants({ status: unit.status })}
+                        title={`${unit.unit_number} · ${unit.unit_category?.name ?? "No category"} · ${unit.status}${unit.investor_booked ? " (Investor)" : ""} · PKR ${Number(unit.total_price).toLocaleString()}`}
+                        className={boxVariants({ status: gridStatus(unit) })}
                       >
                         <UnitLabel unit={unit} />
                       </button>
@@ -145,8 +157,8 @@ export function UnitAvailabilityGrid({
               <button
                 key={unit.id}
                 onClick={() => onSelectUnit(unit)}
-                title={`${unit.unit_number} · ${unit.unit_category?.name ?? "No category"} · ${unit.status}`}
-                className={boxVariants({ status: unit.status })}
+                title={`${unit.unit_number} · ${unit.unit_category?.name ?? "No category"} · ${unit.status}${unit.investor_booked ? " (Investor)" : ""}`}
+                className={boxVariants({ status: gridStatus(unit) })}
               >
                 <UnitLabel unit={unit} />
               </button>

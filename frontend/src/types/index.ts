@@ -770,6 +770,8 @@ export interface Booking {
   /** Fixed PKR commission; used instead of the percent when set. */
   agent_commission_amount: number | null;
   down_payment_amount: number;
+  /** Unit given to an investor in place of money owed to them. */
+  for_investor: boolean;
   extra_charges: BookingExtraCharge[];
   project: Project;
   unit: Unit;
@@ -1336,6 +1338,8 @@ export interface Unit {
   status: UnitStatus;
   picture_url: string | null;
   unit_category: UnitCategory | null;
+  /** Booked for an investor (given in place of money owed), shown in its own color. */
+  investor_booked: boolean;
 }
 
 // Contractors

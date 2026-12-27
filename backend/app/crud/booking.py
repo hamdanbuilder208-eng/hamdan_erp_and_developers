@@ -347,6 +347,7 @@ def create_booking(db: Session, booking_in: BookingCreate) -> Booking:
         agent_commission_percent=booking_in.agent_commission_percent,
         agent_commission_amount=booking_in.agent_commission_amount,
         down_payment_amount=booking_in.down_payment_amount,
+        for_investor=booking_in.for_investor,
     )
     db.add(db_booking)
     db.flush()

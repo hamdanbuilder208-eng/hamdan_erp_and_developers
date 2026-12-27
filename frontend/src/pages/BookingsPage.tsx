@@ -155,6 +155,7 @@ const emptyForm = {
   extraCharges: [] as ExtraChargeForm[],
   installmentPlans: [] as InstallmentPlanForm[],
   one_shot: false,
+  for_investor: false,
   remarks: "",
   booking_agent_id: "",
   commission_mode: "percent" as CommissionForm["commission_mode"],
@@ -385,6 +386,7 @@ export default function BookingsPage() {
             narration: c.narration || null,
           })),
           one_shot: form.one_shot,
+          for_investor: form.for_investor,
           installment_plans: form.installmentPlans.map((p) => ({
             label: p.label || "Installments",
             frequency: p.frequency,
@@ -444,6 +446,17 @@ export default function BookingsPage() {
       queryClient.invalidateQueries({ queryKey: ["reports", "brokers"] });
       setDetailBooking(updated);
     },
+  });
+
+  const setForInvestor = useMutation({
+    mutationFn: async (forInvestor: boolean) =>
+      (await api.put<Booking>(`/bookings/${detailBooking!.id}/for-investor`, { for_investor: forInvestor })).data,
+    onSuccess: (updated) => {
+      queryClient.invalidateQueries({ queryKey: ["bookings"] });
+      queryClient.invalidateQueries({ queryKey: ["units"] });
+      setDetailBooking(updated);
+    },
+    onError: (err: unknown) => toast.error(apiErrorMessage(err, "Failed to update booking.")),
   });
 
   const updateStatus = useMutation({
@@ -1171,6 +1184,29 @@ export default function BookingsPage() {
             />
           </div>
 
+          <label
+            className={`flex cursor-pointer items-start gap-3 rounded-lg border px-3 py-2.5 text-sm ${
+              form.for_investor
+                ? "border-investor-500 bg-investor-50"
+                : "border-slate-200 dark:border-navy-700"
+            }`}
+          >
+            <input
+              type="checkbox"
+              className="mt-0.5 h-4 w-4 accent-investor-500"
+              checked={form.for_investor}
+              onChange={(e) => setForm({ ...form, for_investor: e.target.checked })}
+            />
+            <span>
+              <span className="font-medium text-navy-900 dark:text-slate-100">
+                Is this unit booked for an investor?
+              </span>
+              <span className="block text-xs text-slate-500 dark:text-slate-400">
+                Investor ko paison ki jagah yeh unit diya ja raha hai — units ke naqshe mein iska rang alag dikhega.
+              </span>
+            </span>
+          </label>
+
           {formError && (
             <p className="rounded-lg bg-danger-50 px-3 py-2 text-sm text-danger-700">{formError}</p>
           )}
@@ -1218,11 +1254,25 @@ export default function BookingsPage() {
               </div>
               <div>
                 <p className="text-xs text-slate-500 dark:text-slate-400">Status</p>
-                <div className="mt-1">
+                <div className="mt-1 flex flex-wrap items-center gap-1.5">
                   <BookingStatusBadge status={detailBooking.status} />
+                  {detailBooking.for_investor && <Badge tone="investor">Investor</Badge>}
                 </div>
               </div>
             </div>
+
+            {detailBooking.status !== "Cancelled" && (
+              <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 accent-investor-500"
+                  checked={detailBooking.for_investor}
+                  disabled={setForInvestor.isPending}
+                  onChange={(e) => setForInvestor.mutate(e.target.checked)}
+                />
+                Is this unit booked for an investor?
+              </label>
+            )}
 
             {detailBooking.remarks && (
               <div className="rounded-lg bg-slate-50 px-3 py-2 text-sm dark:bg-navy-800/60">
