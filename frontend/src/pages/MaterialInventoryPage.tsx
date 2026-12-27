@@ -35,6 +35,7 @@ import type {
   MaterialIssueReason,
   MaterialTransfer,
   OpeningStock,
+  PettyCashExpense,
   Project,
   ProjectStock,
   PurchaseOrder,
@@ -298,6 +299,17 @@ export default function MaterialInventoryPage() {
     queryFn: async () => (await api.get<GRN[]>("/inventory/grn")).data,
   });
 
+  // Material bought from a petty cash float goes into stock without a GRN, so
+  // it's listed alongside the GRNs (and in purchase history) to not go missing.
+  const { data: pettyCashExpenses } = useQuery({
+    queryKey: ["petty-cash-expenses"],
+    queryFn: async () => (await api.get<PettyCashExpense[]>("/petty-cash/expenses")).data,
+    enabled: tab === "grn" || historyMaterial !== null,
+  });
+  const pettyCashPurchases = (pettyCashExpenses ?? [])
+    .filter((e) => e.material_id !== null)
+    .sort((a, b) => (a.expense_date < b.expense_date ? 1 : a.expense_date > b.expense_date ? -1 : b.id - a.id));
+
   const grnTotal = grnLines.reduce((sum, l) => sum + (Number(l.quantity) || 0) * (Number(l.rate) || 0), 0);
 
   const resetGrnForm = () => {
@@ -509,6 +521,33 @@ export default function MaterialInventoryPage() {
     queryFn: async () => (await api.get<MaterialIssue[]>("/inventory/issues")).data,
     enabled: tab === "issues",
   });
+
+  // What's on hand at the chosen "From" location, so each line can show how
+  // much of its material is in stock before it's issued.
+  const issueFromWarehouseId = issueForm.from_site ? "" : issueForm.warehouse_id;
+  const issueFromProjectId = issueForm.from_site ? issueForm.project_id : "";
+  const { data: issueFromWarehouseStock } = useQuery({
+    queryKey: ["stock", "issue-from", issueFromWarehouseId],
+    queryFn: async () =>
+      (await api.get<StockBalance[]>("/inventory/stock", { params: { warehouse_id: issueFromWarehouseId } })).data,
+    enabled: issueModalOpen && !!issueFromWarehouseId,
+  });
+  const { data: issueFromProjectStock } = useQuery({
+    queryKey: ["stock-by-project", "issue-from", issueFromProjectId],
+    queryFn: async () =>
+      (await api.get<ProjectStock[]>("/inventory/stock/by-project", { params: { project_id: issueFromProjectId } }))
+        .data,
+    enabled: issueModalOpen && !!issueFromProjectId,
+  });
+  const issueFromSelected = !!issueFromWarehouseId || !!issueFromProjectId;
+  const issueFromStockLoaded = issueFromWarehouseId ? !!issueFromWarehouseStock : !!issueFromProjectStock;
+  const issueAvailableQty = (materialId: string): number => {
+    const rows: { material_id: number; balance_qty: number }[] =
+      (issueFromWarehouseId ? issueFromWarehouseStock : issueFromProjectStock) ?? [];
+    return rows
+      .filter((r) => r.material_id === Number(materialId))
+      .reduce((s, r) => s + Number(r.balance_qty), 0);
+  };
 
   const resetIssueForm = () => {
     setIssueForm({
@@ -1341,6 +1380,67 @@ export default function MaterialInventoryPage() {
             </tbody>
           </table>
           </div>
+          {pettyCashPurchases.length > 0 && (
+            <>
+              <div className="border-t border-slate-100 px-5 py-4 dark:border-navy-800">
+                <h3 className="text-sm font-semibold text-navy-900 dark:text-slate-100">
+                  Material bought through Petty Cash
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  These purchases are in stock but have no GRN, because they were paid from a petty cash float.
+                  Edit or delete them on the Petty Cash page.
+                </p>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-slate-50 dark:bg-navy-800/60 text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    <tr>
+                      <th className="px-5 py-3 font-medium">Expense #</th>
+                      <th className="px-5 py-3 font-medium">Date</th>
+                      <th className="px-5 py-3 font-medium">Material</th>
+                      <th className="px-5 py-3 font-medium">Received Into</th>
+                      <th className="px-5 py-3 font-medium">Paid By</th>
+                      <th className="px-5 py-3 text-right font-medium">Qty</th>
+                      <th className="px-5 py-3 text-right font-medium">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-navy-800">
+                    {pettyCashPurchases.map((e) => (
+                      <tr key={e.id} className="transition-colors hover:bg-slate-100 dark:hover:bg-navy-800">
+                        <td className="px-5 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">
+                          {e.expense_no}
+                          <div className="mt-0.5">
+                            <Badge tone="warning">Petty Cash</Badge>
+                          </div>
+                        </td>
+                        <td className="px-5 py-3 text-slate-500 dark:text-slate-400">{e.expense_date}</td>
+                        <td className="px-5 py-3 text-navy-900 dark:text-slate-100">
+                          {e.material?.name ?? "—"}
+                          {e.description && (
+                            <div className="mt-0.5 text-xs text-slate-400 dark:text-slate-500">{e.description}</div>
+                          )}
+                        </td>
+                        <td className="px-5 py-3 text-slate-500 dark:text-slate-400">
+                          {e.warehouse
+                            ? e.warehouse.name
+                            : e.project
+                              ? `${e.project.project_name} (direct to site)`
+                              : "—"}
+                        </td>
+                        <td className="px-5 py-3 text-slate-500 dark:text-slate-400">{e.float?.holder_name ?? "—"}</td>
+                        <td className="px-5 py-3 text-right text-navy-900 dark:text-slate-100">
+                          {Number(e.quantity ?? 0).toLocaleString()} {e.material?.unit_of_measure ?? ""}
+                        </td>
+                        <td className="px-5 py-3 text-right text-navy-900 dark:text-slate-100">
+                          PKR {Number(e.amount).toLocaleString()}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
         </Card>
       )}
 
@@ -2199,17 +2299,41 @@ export default function MaterialInventoryPage() {
         open={!!historyMaterial}
         onClose={() => setHistoryMaterial(null)}
         title={historyMaterial ? `Purchase History — ${historyMaterial.name}` : "Purchase History"}
-        description="Every GRN received against this material, vendor-wise."
+        description="Every GRN and petty cash purchase of this material."
         className="max-w-2xl"
       >
         {(() => {
-          const rows = (grns ?? [])
-            .flatMap((g) =>
+          const rows = [
+            ...(grns ?? []).flatMap((g) =>
               g.lines
                 .filter((l) => l.material_id === historyMaterial?.id)
-                .map((l) => ({ grn: g, line: l })),
-            )
-            .sort((a, b) => (a.grn.grn_date < b.grn.grn_date ? 1 : -1));
+                .map((l) => ({
+                  key: `g-${l.id}`,
+                  date: g.grn_date,
+                  ref: g.grn_no,
+                  from: g.vendor.name,
+                  project: g.project?.project_name ?? "—",
+                  quantity: Number(l.quantity),
+                  rate: Number(l.rate),
+                  amount: Number(l.amount),
+                })),
+            ),
+            ...pettyCashPurchases
+              .filter((e) => e.material_id === historyMaterial?.id)
+              .map((e) => {
+                const qty = Number(e.quantity ?? 0);
+                return {
+                  key: `pc-${e.id}`,
+                  date: e.expense_date,
+                  ref: e.expense_no,
+                  from: `Petty Cash — ${e.float?.holder_name ?? ""}`,
+                  project: e.project?.project_name ?? "—",
+                  quantity: qty,
+                  rate: qty ? Number(e.amount) / qty : 0,
+                  amount: Number(e.amount),
+                };
+              }),
+          ].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
 
           if (rows.length === 0) {
             return (
@@ -2219,16 +2343,16 @@ export default function MaterialInventoryPage() {
             );
           }
 
-          const totalQty = rows.reduce((s, r) => s + Number(r.line.quantity), 0);
-          const totalAmount = rows.reduce((s, r) => s + Number(r.line.amount), 0);
+          const totalQty = rows.reduce((s, r) => s + r.quantity, 0);
+          const totalAmount = rows.reduce((s, r) => s + r.amount, 0);
 
           return (
             <table className="w-full text-left text-sm">
               <thead className="bg-slate-50 dark:bg-navy-800/60 text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">
                 <tr>
                   <th className="px-3 py-2 font-medium">Date</th>
-                  <th className="px-3 py-2 font-medium">GRN #</th>
-                  <th className="px-3 py-2 font-medium">Vendor</th>
+                  <th className="px-3 py-2 font-medium">GRN / Expense #</th>
+                  <th className="px-3 py-2 font-medium">Vendor / Paid By</th>
                   <th className="px-3 py-2 font-medium">Project</th>
                   <th className="px-3 py-2 text-right font-medium">Qty</th>
                   <th className="px-3 py-2 text-right font-medium">Rate</th>
@@ -2236,24 +2360,20 @@ export default function MaterialInventoryPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-navy-800">
-                {rows.map(({ grn, line }) => (
-                  <tr key={line.id}>
-                    <td className="px-3 py-2 text-slate-500 dark:text-slate-400">{grn.grn_date}</td>
-                    <td className="px-3 py-2 font-mono text-xs text-slate-500 dark:text-slate-400">
-                      {grn.grn_no}
-                    </td>
-                    <td className="px-3 py-2 text-navy-900 dark:text-slate-100">{grn.vendor.name}</td>
-                    <td className="px-3 py-2 text-slate-500 dark:text-slate-400">
-                      {grn.project?.project_name ?? "—"}
+                {rows.map((r) => (
+                  <tr key={r.key}>
+                    <td className="px-3 py-2 text-slate-500 dark:text-slate-400">{r.date}</td>
+                    <td className="px-3 py-2 font-mono text-xs text-slate-500 dark:text-slate-400">{r.ref}</td>
+                    <td className="px-3 py-2 text-navy-900 dark:text-slate-100">{r.from}</td>
+                    <td className="px-3 py-2 text-slate-500 dark:text-slate-400">{r.project}</td>
+                    <td className="px-3 py-2 text-right text-navy-900 dark:text-slate-100">
+                      {r.quantity.toLocaleString()}
                     </td>
                     <td className="px-3 py-2 text-right text-navy-900 dark:text-slate-100">
-                      {Number(line.quantity).toLocaleString()}
+                      {r.rate.toLocaleString(undefined, { maximumFractionDigits: 2 })}
                     </td>
                     <td className="px-3 py-2 text-right text-navy-900 dark:text-slate-100">
-                      {Number(line.rate).toLocaleString()}
-                    </td>
-                    <td className="px-3 py-2 text-right text-navy-900 dark:text-slate-100">
-                      {Number(line.amount).toLocaleString()}
+                      {r.amount.toLocaleString()}
                     </td>
                   </tr>
                 ))}
@@ -2772,8 +2892,14 @@ export default function MaterialInventoryPage() {
 
           <div className="space-y-2">
             <Label>Materials</Label>
-            {issueLines.map((line, i) => (
-              <div key={i} className="flex items-center gap-2">
+            {issueLines.map((line, i) => {
+              const lineMaterial = materials?.find((m) => m.id === Number(line.material_id));
+              const available = line.material_id ? issueAvailableQty(line.material_id) : 0;
+              const wanted = Number(line.quantity) || 0;
+              const short = wanted > available + 1e-9;
+              return (
+              <div key={i}>
+              <div className="flex items-center gap-2">
                 <Select
                   value={line.material_id}
                   onChange={(e) => {
@@ -2810,7 +2936,19 @@ export default function MaterialInventoryPage() {
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
               </div>
-            ))}
+              {line.material_id && issueFromSelected && issueFromStockLoaded && (
+                <p
+                  className={`mt-1 text-xs ${
+                    short || available <= 0 ? "text-danger-600" : "text-slate-500 dark:text-slate-400"
+                  }`}
+                >
+                  In stock: {available.toLocaleString()} {lineMaterial?.unit_of_measure ?? ""}
+                  {short && wanted > 0 && " — not enough to issue this quantity"}
+                </p>
+              )}
+              </div>
+              );
+            })}
             <Button
               type="button"
               variant="secondary"
