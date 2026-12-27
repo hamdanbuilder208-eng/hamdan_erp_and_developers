@@ -10,6 +10,7 @@ from app.db.session import get_db
 from app.models.user import User
 from app.schemas.receipt import (
     ChequeForwardCreate,
+    ChequeForwardSettlementCreate,
     ChequeStatusUpdate,
     ReceiptCreate,
     ReceiptPrintOut,
@@ -103,6 +104,29 @@ def undo_forward(receipt_id: int, db: Session = Depends(get_db)):
         return receipt_crud.undo_forward(db, db_receipt)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/forwards/{forward_id}/settlements", response_model=ReceiptWithBookingOut)
+def settle_bounced_forward(
+    forward_id: int, settlement_in: ChequeForwardSettlementCreate, db: Session = Depends(get_db)
+):
+    """Pay the party a forwarded cheque bounced with — cash, cheque or bank."""
+    db_forward = receipt_crud.get_forward(db, forward_id)
+    if not db_forward:
+        raise HTTPException(status_code=404, detail="Forwarded cheque not found")
+    try:
+        return receipt_crud.settle_bounced_forward(db, db_forward, settlement_in)
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.delete("/forward-settlements/{settlement_id}", response_model=ReceiptWithBookingOut)
+def delete_forward_settlement(settlement_id: int, db: Session = Depends(get_db)):
+    db_settlement = receipt_crud.get_settlement(db, settlement_id)
+    if not db_settlement:
+        raise HTTPException(status_code=404, detail="Payment not found")
+    return receipt_crud.delete_settlement(db, db_settlement)
 
 
 @router.delete("/{receipt_id}", status_code=status.HTTP_204_NO_CONTENT)

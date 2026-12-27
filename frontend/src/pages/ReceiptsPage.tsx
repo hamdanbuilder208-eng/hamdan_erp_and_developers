@@ -33,7 +33,15 @@ import {
   paymentDetailsPayload,
   paymentDetailsSummary,
 } from "../components/payments/PaymentDetailsFields";
-import type { Account, Booking, Project, Receipt, ReceiptPaymentType, ScheduleFrequency } from "../types";
+import type {
+  Account,
+  Booking,
+  ChequeForward,
+  Project,
+  Receipt,
+  ReceiptPaymentType,
+  ScheduleFrequency,
+} from "../types";
 
 const paymentTypes: ReceiptPaymentType[] = [
   "Booking",
@@ -376,6 +384,51 @@ export default function ReceiptsPage() {
     onError: (err: unknown) => toast.error(apiErrorMessage(err, "Failed to undo forward.")),
   });
 
+  // ---- A forwarded cheque bounced at the party: pay them another way ----
+  const emptySettleForm = () => ({
+    payment_date: todayIso(),
+    amount: "",
+    mode_of_payment: "Cash",
+    ...emptyPaymentDetails(),
+    credit_account_id: "",
+    narration: "",
+  });
+  const [settleForward, setSettleForward] = React.useState<{ f: ChequeForward; r: Receipt } | null>(null);
+  const [settleForm, setSettleForm] = React.useState(emptySettleForm);
+  const openSettle = (f: ChequeForward, r: Receipt) => {
+    setSettleForm({ ...emptySettleForm(), amount: String(f.balance_due) });
+    setSettleForward({ f, r });
+  };
+
+  const settleBounced = useMutation({
+    mutationFn: async () =>
+      (
+        await api.post<Receipt>(`/receipts/forwards/${settleForward!.f.id}/settlements`, {
+          payment_date: settleForm.payment_date,
+          amount: Number(settleForm.amount),
+          mode_of_payment: settleForm.mode_of_payment,
+          credit_account_id: Number(settleForm.credit_account_id),
+          narration: settleForm.narration || null,
+          ...paymentDetailsPayload(settleForm.mode_of_payment, settleForm),
+        })
+      ).data,
+    onSuccess: () => {
+      invalidateChequeQueries();
+      toast.success(`Payment to ${settleForward!.f.party_name} recorded.`);
+      setSettleForward(null);
+    },
+    onError: (err: unknown) => toast.error(apiErrorMessage(err, "Failed to record payment.")),
+  });
+
+  const deleteSettlement = useMutation({
+    mutationFn: async (id: number) => (await api.delete<Receipt>(`/receipts/forward-settlements/${id}`)).data,
+    onSuccess: () => {
+      invalidateChequeQueries();
+      toast.success("Payment deleted.");
+    },
+    onError: (err: unknown) => toast.error(apiErrorMessage(err, "Failed to delete payment.")),
+  });
+
   const updateChequeStatus = useMutation({
     mutationFn: async ({ id, status }: { id: number; status: "Cleared" | "Bounced" }) =>
       (await api.patch<Receipt>(`/receipts/${id}/cheque-status`, { status })).data,
@@ -390,6 +443,50 @@ export default function ReceiptsPage() {
       toast.error(apiErrorMessage(err, "Failed to update cheque status."));
     },
   });
+
+  // After a forwarded cheque bounces: what's been paid to the party instead,
+  // what's still owed, and a button to pay the rest.
+  const renderBouncedSettlement = (f: ChequeForward, r: Receipt) => {
+    if (f.status !== "Bounced") return null;
+    const settlements = f.settlements ?? [];
+    return (
+      <div className="mt-1 space-y-0.5 text-[11px]">
+        {settlements.map((s) => (
+          <div key={s.id} className="flex items-center gap-1 text-success-700">
+            Paid {s.payment_date} · PKR {Number(s.amount).toLocaleString()} · {s.mode_of_payment}
+            {paymentDetailsSummary(s.mode_of_payment, s) ? ` · ${paymentDetailsSummary(s.mode_of_payment, s)}` : ""} ·{" "}
+            {s.credit_account.name} · {s.settlement_no}
+            <button
+              type="button"
+              title="Delete this payment"
+              onClick={async () => {
+                const ok = await confirm(`Delete payment ${s.settlement_no} to ${f.party_name}?`, {
+                  danger: true,
+                  confirmLabel: "Delete",
+                });
+                if (ok) deleteSettlement.mutate(s.id);
+              }}
+              className="text-slate-400 hover:text-danger-500"
+            >
+              <Trash2 className="h-3 w-3" />
+            </button>
+          </div>
+        ))}
+        {f.balance_due > 0 ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="font-medium text-danger-600">
+              PKR {Number(f.balance_due).toLocaleString()} owed to {f.party_name}
+            </span>
+            <Button type="button" size="sm" variant="secondary" onClick={() => openSettle(f, r)}>
+              Pay {f.party_name}
+            </Button>
+          </div>
+        ) : (
+          <span className="font-medium text-success-700">Paid in place of the cheque</span>
+        )}
+      </div>
+    );
+  };
 
   // Every hand-on of a customer cheque, newest first, with the cheque it came from.
   const forwardHistory = React.useMemo(() => {
@@ -587,6 +684,7 @@ export default function ReceiptsPage() {
                     {f.status_date && (
                       <div className="mt-0.5 text-xs text-slate-400 dark:text-slate-500">{f.status_date}</div>
                     )}
+                    {renderBouncedSettlement(f, r)}
                   </td>
                 </tr>
               ))}
@@ -678,6 +776,7 @@ export default function ReceiptsPage() {
                                   → {f.status} at party{f.status_date ? ` · ${f.status_date}` : ""}
                                 </span>
                               )}
+                              {renderBouncedSettlement(f, r)}
                             </li>
                           ))}
                         </ul>
@@ -1332,6 +1431,113 @@ export default function ReceiptsPage() {
             </Button>
             <Button type="submit" disabled={forwardCheque.isPending}>
               Forward Cheque
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* ---- Pay the party a forwarded cheque bounced with ---- */}
+      <Modal
+        open={!!settleForward}
+        onClose={() => setSettleForward(null)}
+        title={settleForward ? `Pay ${settleForward.f.party_name} for Bounced Cheque` : ""}
+        description={
+          settleForward
+            ? `Cheque #${settleForward.r.cheque_no ?? "—"} (${settleForward.f.forward_no}) for PKR ${Number(
+                settleForward.r.amount,
+              ).toLocaleString()} bounced at ${settleForward.f.party_name}. Record what you paid them instead — PKR ${Number(
+                settleForward.f.balance_due,
+              ).toLocaleString()} is still owed.`
+            : undefined
+        }
+      >
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            settleBounced.mutate();
+          }}
+        >
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <Label htmlFor="cfs_amount">Amount (PKR)</Label>
+              <Input
+                id="cfs_amount"
+                type="number"
+                min="1"
+                step="0.01"
+                required
+                value={settleForm.amount}
+                onChange={(e) => setSettleForm({ ...settleForm, amount: e.target.value })}
+              />
+            </div>
+            <div>
+              <Label htmlFor="cfs_date">Date</Label>
+              <Input
+                id="cfs_date"
+                type="date"
+                required
+                value={settleForm.payment_date}
+                onChange={(e) => setSettleForm({ ...settleForm, payment_date: e.target.value })}
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <Label htmlFor="cfs_mode">Paid By</Label>
+              <Select
+                id="cfs_mode"
+                value={settleForm.mode_of_payment}
+                onChange={(e) => setSettleForm({ ...settleForm, mode_of_payment: e.target.value })}
+              >
+                {paymentModes.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div>
+              <Label htmlFor="cfs_account">Paid From (cash / bank account)</Label>
+              <Select
+                id="cfs_account"
+                required
+                value={settleForm.credit_account_id}
+                onChange={(e) => setSettleForm({ ...settleForm, credit_account_id: e.target.value })}
+              >
+                <option value="">Select account</option>
+                {cashBankAccounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.code} — {a.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          </div>
+          <PaymentDetailsFields
+            idPrefix="cfs"
+            mode={settleForm.mode_of_payment}
+            value={settleForm}
+            onChange={(patch) => setSettleForm({ ...settleForm, ...patch })}
+          />
+          <div>
+            <Label htmlFor="cfs_narration">Narration (optional)</Label>
+            <Input
+              id="cfs_narration"
+              value={settleForm.narration}
+              onChange={(e) => setSettleForm({ ...settleForm, narration: e.target.value })}
+            />
+          </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Booked against the same account the cheque was paying for ({settleForward?.f.debit_account.name}).
+            Pay all at once or in parts.
+          </p>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="secondary" onClick={() => setSettleForward(null)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={settleBounced.isPending || !(Number(settleForm.amount) > 0)}>
+              Record Payment
             </Button>
           </div>
         </form>

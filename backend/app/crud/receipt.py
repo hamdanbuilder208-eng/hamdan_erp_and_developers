@@ -3,20 +3,31 @@ from datetime import date
 from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session, joinedload
 
-from app.core.payment_details import CHEQUE_FIELDS, TRANSFER_FIELDS, apply_payment_details
+from app.core.payment_details import (
+    CHEQUE_FIELDS,
+    TRANSFER_FIELDS,
+    apply_payment_details,
+    apply_payment_mode,
+)
 from app.core.sequences import next_sequence_number
 from app.crud.booking import sync_unit_sold
 from app.models.account import Account
 from app.models.booking import Booking, PaymentScheduleLine
 from app.models.receipt import (
     ChequeForward,
+    ChequeForwardSettlement,
     ChequeForwardStatus,
     ChequeStatus,
     Receipt,
     ReceiptAllocation,
 )
 from app.models.voucher import Voucher, VoucherLine, VoucherType
-from app.schemas.receipt import ChequeForwardCreate, ReceiptCreate, ReceiptUpdate
+from app.schemas.receipt import (
+    ChequeForwardCreate,
+    ChequeForwardSettlementCreate,
+    ReceiptCreate,
+    ReceiptUpdate,
+)
 
 RECEIVABLE_ACCOUNT_CODE = "1030"
 
@@ -37,6 +48,9 @@ def _load_query(db: Session):
         joinedload(Receipt.booking).joinedload(Booking.unit),
         joinedload(Receipt.booking).joinedload(Booking.allottee),
         joinedload(Receipt.forwards).joinedload(ChequeForward.debit_account),
+        joinedload(Receipt.forwards)
+        .joinedload(ChequeForward.settlements)
+        .joinedload(ChequeForwardSettlement.credit_account),
     )
 
 
@@ -438,11 +452,105 @@ def undo_forward(db: Session, db_receipt: Receipt) -> Receipt:
     return get_receipt(db, db_receipt.id)
 
 
+def get_forward(db: Session, forward_id: int) -> ChequeForward | None:
+    return db.query(ChequeForward).filter(ChequeForward.id == forward_id).first()
+
+
+def get_settlement(db: Session, settlement_id: int) -> ChequeForwardSettlement | None:
+    return db.query(ChequeForwardSettlement).filter(ChequeForwardSettlement.id == settlement_id).first()
+
+
+def settle_bounced_forward(
+    db: Session, db_forward: ChequeForward, settlement_in: ChequeForwardSettlementCreate
+) -> Receipt:
+    """The cheque we handed on bounced at the party's bank, so we pay them
+    some other way — cash, our own cheque or a bank transfer, all at once or
+    in parts. Books it like the forward did: debit what the cheque was paying
+    for, credit the account the money now comes out of."""
+    if db_forward.status != ChequeForwardStatus.BOUNCED:
+        raise ValueError("Only a forwarded cheque that bounced needs paying in its place")
+    amount = round(settlement_in.amount, 2)
+    if amount > db_forward.balance_due + 0.005:
+        raise ValueError(
+            f"Only PKR {db_forward.balance_due:,.2f} is still owed to {db_forward.party_name} "
+            f"for this cheque — can't pay PKR {amount:,.2f}"
+        )
+    credit_account = db.query(Account).filter(Account.id == settlement_in.credit_account_id).first()
+    if not credit_account:
+        raise ValueError("Account not found")
+
+    receipt = db_forward.receipt
+    db_settlement = ChequeForwardSettlement(
+        settlement_no=next_sequence_number(db, ChequeForwardSettlement.settlement_no, "CFS-", 5),
+        forward_id=db_forward.id,
+        payment_date=settlement_in.payment_date,
+        amount=amount,
+        credit_account_id=credit_account.id,
+        narration=settlement_in.narration,
+    )
+    apply_payment_mode(db_settlement, settlement_in)
+    db.add(db_settlement)
+    db.flush()
+
+    narration = (
+        f"Paid {db_forward.party_name} for bounced cheque #{receipt.cheque_no or '—'} "
+        f"({db_forward.forward_no}) — {db_settlement.settlement_no}"
+    )
+    booking = db.query(Booking).filter(Booking.id == receipt.booking_id).first()
+    voucher = Voucher(
+        voucher_no=next_sequence_number(db, Voucher.voucher_no, "PV-", 5),
+        voucher_type=VoucherType.PAYMENT,
+        voucher_date=settlement_in.payment_date,
+        project_id=booking.project_id if booking else None,
+        narration=narration,
+    )
+    db.add(voucher)
+    db.flush()
+    db.add(
+        VoucherLine(
+            voucher_id=voucher.id,
+            account_id=db_forward.debit_account_id,
+            debit=amount,
+            credit=0,
+            narration=f"Paid to {db_forward.party_name}",
+        )
+    )
+    db.add(
+        VoucherLine(
+            voucher_id=voucher.id,
+            account_id=credit_account.id,
+            debit=0,
+            credit=amount,
+            narration=narration,
+        )
+    )
+    db_settlement.voucher_id = voucher.id
+    db.commit()
+    db.expire_all()
+    return get_receipt(db, receipt.id)
+
+
+def delete_settlement(db: Session, db_settlement: ChequeForwardSettlement) -> Receipt:
+    receipt_id = db_settlement.forward.receipt_id
+    voucher_id = db_settlement.voucher_id
+    db.delete(db_settlement)
+    db.flush()
+    _delete_voucher(db, voucher_id)
+    db.commit()
+    db.expire_all()
+    return get_receipt(db, receipt_id)
+
+
 def delete_receipt(db: Session, db_receipt: Receipt) -> None:
     if _active_forward(db_receipt):
         raise ValueError(
             "This cheque was forwarded to another party — undo the forward first, "
             "or keep the receipt as the record of it."
+        )
+    if any(f.settlements for f in db_receipt.forwards):
+        raise ValueError(
+            "The party this cheque bounced with has been paid in its place — "
+            "delete those payments first, or keep the receipt as the record of it."
         )
     # Bounced forwards have no voucher left; they go with the receipt.
     for forward in list(db_receipt.forwards):

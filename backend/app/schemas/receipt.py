@@ -1,10 +1,11 @@
 from datetime import date
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models.receipt import ChequeForwardStatus, ChequeStatus, ReceiptPaymentType
 from app.schemas.account import AccountOut
 from app.schemas.booking import BookingOut
+from app.schemas.payment_details import PaymentModeFields
 
 
 class ReceiptBase(BaseModel):
@@ -89,6 +90,36 @@ class ChequeForwardCreate(BaseModel):
         return v.strip()
 
 
+class ChequeForwardSettlementCreate(PaymentModeFields):
+    """Paying the party a forwarded cheque bounced with, in place of it."""
+
+    payment_date: date
+    amount: float = Field(gt=0)
+    # Cash / bank account the money was paid from.
+    credit_account_id: int
+    narration: str | None = None
+
+
+class ChequeForwardSettlementOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    settlement_no: str
+    payment_date: date
+    amount: float
+    mode_of_payment: str
+    cheque_no: str | None
+    cheque_bank_name: str | None
+    transfer_bank_name: str | None
+    transfer_account_title: str | None
+    transfer_account_no: str | None
+    transfer_ref_no: str | None
+    transfer_to_account_title: str | None
+    transfer_to_account_no: str | None
+    credit_account: AccountOut
+    voucher_id: int | None
+    narration: str | None
+
+
 class ChequeForwardOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
@@ -101,6 +132,10 @@ class ChequeForwardOut(BaseModel):
     status: ChequeForwardStatus
     status_date: date | None
     narration: str | None
+    # After a bounce: what we paid the party instead, and what's still owed.
+    settlements: list[ChequeForwardSettlementOut] = []
+    settled_amount: float = 0
+    balance_due: float = 0
 
 
 class ReceiptOut(ReceiptBase):

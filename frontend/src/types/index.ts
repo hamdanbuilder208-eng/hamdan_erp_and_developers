@@ -878,6 +878,22 @@ export interface ChequeForward {
   status: "Forwarded" | "Cleared" | "Bounced";
   status_date: string | null;
   narration: string | null;
+  /** After a bounce: what was paid to the party instead of the cheque. */
+  settlements: ChequeForwardSettlement[];
+  settled_amount: number;
+  /** Still owed to the party for a bounced cheque (0 otherwise). */
+  balance_due: number;
+}
+
+export interface ChequeForwardSettlement extends PaymentDetailFields {
+  id: number;
+  settlement_no: string;
+  payment_date: string;
+  amount: number;
+  mode_of_payment: string;
+  credit_account: Account;
+  voucher_id: number | null;
+  narration: string | null;
 }
 
 export interface Allottee {

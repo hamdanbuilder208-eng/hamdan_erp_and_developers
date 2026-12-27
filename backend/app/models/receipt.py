@@ -5,6 +5,7 @@ from sqlalchemy import Date, Enum, ForeignKey, Numeric, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base_class import Base, TimestampMixin
+from app.models.payment_details import PaymentModeMixin
 
 
 class ReceiptPaymentType(str, enum.Enum):
@@ -95,6 +96,42 @@ class ChequeForward(Base, TimestampMixin):
 
     receipt: Mapped["Receipt"] = relationship(back_populates="forwards")
     debit_account: Mapped["Account"] = relationship()
+    # After a bounce: what we paid the party instead of the cheque.
+    settlements: Mapped[list["ChequeForwardSettlement"]] = relationship(
+        back_populates="forward", order_by="ChequeForwardSettlement.payment_date"
+    )
+
+    @property
+    def settled_amount(self) -> float:
+        return round(sum(float(s.amount) for s in self.settlements), 2)
+
+    @property
+    def balance_due(self) -> float:
+        """Still owed to the party for a bounced cheque (0 otherwise)."""
+        if self.status != ChequeForwardStatus.BOUNCED:
+            return 0.0
+        return max(round(float(self.receipt.amount) - self.settled_amount, 2), 0.0)
+
+
+class ChequeForwardSettlement(Base, PaymentModeMixin, TimestampMixin):
+    """Money paid to the party a forwarded cheque bounced with, in place of
+    that cheque — by cash, our own cheque or a bank transfer, all at once or
+    in parts. Booked as a payment: debit what the cheque was paying for,
+    credit the cash/bank account it was paid from."""
+
+    __tablename__ = "cheque_forward_settlements"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    settlement_no: Mapped[str] = mapped_column(String(30), unique=True, nullable=False)
+    forward_id: Mapped[int] = mapped_column(ForeignKey("cheque_forwards.id"), nullable=False)
+    payment_date: Mapped[date] = mapped_column(Date, nullable=False)
+    amount: Mapped[float] = mapped_column(Numeric(18, 2), nullable=False)
+    credit_account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), nullable=False)
+    voucher_id: Mapped[int | None] = mapped_column(ForeignKey("vouchers.id"))
+    narration: Mapped[str | None] = mapped_column(Text)
+
+    forward: Mapped["ChequeForward"] = relationship(back_populates="settlements")
+    credit_account: Mapped["Account"] = relationship()
 
 
 class ReceiptAllocation(Base, TimestampMixin):

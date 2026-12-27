@@ -297,3 +297,71 @@ def test_delete_receipt_blocked_while_forwarded(
 
     with pytest.raises(ValueError, match="undo the forward first"):
         receipt_crud.delete_receipt(db, receipt)
+
+
+def _settlement_in(account, amount, **overrides):
+    from app.schemas.receipt import ChequeForwardSettlementCreate
+
+    data = dict(payment_date=TODAY, amount=amount, credit_account_id=account.id)
+    data.update(overrides)
+    return ChequeForwardSettlementCreate(**data)
+
+
+def test_bounced_forward_paid_in_cash_then_cheque(
+    db: Session, booking, cash_account, vendor_expense_account
+):
+    receipt = _cheque_receipt(db, booking, cash_account)
+    receipt = receipt_crud.forward_cheque(db, receipt, _forward_in(vendor_expense_account))
+    receipt = receipt_crud.mark_cheque_status(db, receipt, ChequeStatus.BOUNCED)
+    fwd = receipt.forwards[0]
+    assert fwd.balance_due == 300_000
+
+    # Part in cash...
+    result = receipt_crud.settle_bounced_forward(db, fwd, _settlement_in(cash_account, 100_000))
+    fwd = result.forwards[0]
+    s = fwd.settlements[0]
+    assert s.settlement_no.startswith("CFS-")
+    assert s.mode_of_payment == "Cash"
+    assert _balanced_lines(db, s.voucher_id) == {
+        vendor_expense_account.id: (100_000, 0),
+        cash_account.id: (0, 100_000),
+    }
+    assert fwd.settled_amount == 100_000
+    assert fwd.balance_due == 200_000
+
+    # ...can't pay more than is owed...
+    with pytest.raises(ValueError, match="still owed"):
+        receipt_crud.settle_bounced_forward(db, fwd, _settlement_in(cash_account, 250_000))
+
+    # ...the rest by our own cheque, which needs its details.
+    with pytest.raises(ValueError, match="cheque number"):
+        receipt_crud.settle_bounced_forward(
+            db, fwd, _settlement_in(cash_account, 200_000, mode_of_payment="Cheque")
+        )
+    result = receipt_crud.settle_bounced_forward(
+        db,
+        fwd,
+        _settlement_in(
+            cash_account, 200_000, mode_of_payment="Cheque", cheque_no="777", cheque_bank_name="MCB"
+        ),
+    )
+    assert result.forwards[0].balance_due == 0
+    assert result.forwards[0].settlements[1].cheque_no == "777"
+
+    # Receipt can't be deleted while those payments stand; deleting one undoes its voucher.
+    with pytest.raises(ValueError, match="paid in its place"):
+        receipt_crud.delete_receipt(db, result)
+    first = result.forwards[0].settlements[0]
+    voucher_id = first.voucher_id
+    result = receipt_crud.delete_settlement(db, first)
+    assert db.query(Voucher).filter(Voucher.id == voucher_id).first() is None
+    assert result.forwards[0].balance_due == 100_000
+
+
+def test_settlement_only_for_bounced_forward(
+    db: Session, booking, cash_account, vendor_expense_account
+):
+    receipt = _cheque_receipt(db, booking, cash_account)
+    receipt = receipt_crud.forward_cheque(db, receipt, _forward_in(vendor_expense_account))
+    with pytest.raises(ValueError, match="bounced"):
+        receipt_crud.settle_bounced_forward(db, receipt.forwards[0], _settlement_in(cash_account, 1_000))
