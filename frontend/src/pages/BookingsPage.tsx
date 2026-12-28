@@ -1202,7 +1202,7 @@ export default function BookingsPage() {
                 Is this unit booked for an investor?
               </span>
               <span className="block text-xs text-slate-500 dark:text-slate-400">
-                Investor ko paison ki jagah yeh unit diya ja raha hai — units ke naqshe mein iska rang alag dikhega.
+                This unit is being given to an investor in place of cash — it will appear in a different color on the unit map.
               </span>
             </span>
           </label>

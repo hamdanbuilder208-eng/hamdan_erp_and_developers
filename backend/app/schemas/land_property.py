@@ -53,7 +53,7 @@ class LandPropertyBase(BaseModel):
 
 
 class LandPropertyCreate(LandPropertyBase):
-    # Empty: the company owns it outright ("Apna 100%").
+    # Empty: the company owns it outright ("Company Owned (100%)").
     partners: list[LandPropertyPartnerIn] = []
 
 

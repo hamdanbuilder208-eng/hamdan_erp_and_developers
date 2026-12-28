@@ -140,13 +140,13 @@ export default function LandPlotsPage() {
   const ownershipProblem = !isPartnership
     ? null
     : ownerRows.some((r) => !r.owner)
-      ? "Har line ke liye partner chunein"
+      ? "Select a partner for every row"
       : !ownerRows.some((r) => r.owner !== COMPANY)
-        ? "Kam se kam ek investor add karein"
+        ? "Add at least one investor"
         : !investmentsMatch
-          ? `Investment ${pkr(ownerInvestmentTotal)} hai, total cost ${pkr(formTotalCost)} — barabar honi chahiye`
+          ? `Investment total ${pkr(ownerInvestmentTotal)} must equal the total cost ${pkr(formTotalCost)}`
           : !sharesMatch
-            ? `Profit share ${pct(ownerProfitTotal)} hai — 100% hona chahiye`
+            ? `Profit shares add up to ${pct(ownerProfitTotal)} — they must total 100%`
             : null;
 
   // Same form for adding and editing a property (edit fixes rates entered
@@ -656,7 +656,7 @@ export default function LandPlotsPage() {
                   variant={isPartnership ? "secondary" : "primary"}
                   onClick={() => setIsPartnership(false)}
                 >
-                  Apna (100%)
+                  Company Owned (100%)
                 </Button>
                 <Button
                   type="button"
@@ -672,14 +672,14 @@ export default function LandPlotsPage() {
             {isPartnership && (
               <>
                 <div>
-                  <Label htmlFor="share_method">Profit Share Ka Tareeqa</Label>
+                  <Label htmlFor="share_method">Profit Share Method</Label>
                   <Select
                     id="share_method"
                     value={shareMethod}
                     onChange={(e) => setShareMethod(e.target.value as ProfitShareMethod)}
                   >
-                    <option value="By Investment">Investment ke hisab se</option>
-                    <option value="Custom">Custom % (deal ke mutabiq)</option>
+                    <option value="By Investment">By investment</option>
+                    <option value="Custom">Custom % (as per deal)</option>
                   </Select>
                 </div>
 
@@ -780,12 +780,12 @@ export default function LandPlotsPage() {
                     Add Investor
                   </Button>
                   <span className={`text-xs font-medium ${ownershipProblem ? "text-danger-600" : "text-success-700"}`}>
-                    {ownershipProblem ?? "Hisab barabar hai"}
+                    {ownershipProblem ?? "Totals match"}
                   </span>
                 </div>
                 {partnerOptions?.length === 0 && (
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Partners ki list khali hai — pehle Partners page pe investor add karein.
+                    No partners found — add the investor on the Partners page first.
                   </p>
                 )}
               </>
@@ -1005,7 +1005,7 @@ export default function LandPlotsPage() {
         description={
           sellProperty
             ? `${sellProperty.plot_file_no ? `Plot ${sellProperty.plot_file_no}, ` : ""}${sellProperty.area_location} · ${
-                sellProperty.partners.length ? "Investor Partnership" : "Apna (100%)"
+                sellProperty.partners.length ? "Investor Partnership" : "Company Owned (100%)"
               }`
             : ""
         }
@@ -1131,10 +1131,10 @@ export default function LandPlotsPage() {
                 {isPartnershipSale && (
                   <p className="text-xs text-slate-500 dark:text-slate-400">
                     {custom
-                      ? `Profit par deal wala share lagta hai (${d.rows.map((r) => pct(r.profit_percent)).join(" / ")}). Loss ho to investment ke hisab se (${d.rows
+                      ? `Profit is split by the agreed shares (${d.rows.map((r) => pct(r.profit_percent)).join(" / ")}). A loss is split by investment (${d.rows
                           .map((r) => pct(r.investmentPercent))
                           .join(" / ")}).`
-                      : `Profit aur loss dono investment ke hisab se (${d.rows
+                      : `Both profit and loss are split by investment (${d.rows
                           .map((r) => pct(r.investmentPercent))
                           .join(" / ")}).`}
                   </p>
