@@ -63,6 +63,9 @@ Unit.investor_booked = _column_property(
             Booking.status != _BookingStatus.CANCELLED,
         )
     )
+    # Keep bookings in the subquery even when the outer query also selects from
+    # bookings (e.g. the bookings list) - otherwise it is left with no FROM.
+    .correlate_except(Booking)
 )
 
 __all__ = [

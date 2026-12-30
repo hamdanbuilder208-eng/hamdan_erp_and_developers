@@ -62,6 +62,19 @@ def test_unit_booked_for_investor_is_marked_until_cancelled(db: Session, project
     assert UnitOut.model_validate(unit).investor_booked is False
 
 
+def test_list_bookings_returns_bookings_with_investor_flag(db: Session, project, unit, allottee):
+    """The list joins bookings to units, which once broke Unit.investor_booked's
+    subquery and left the whole Unit Booking page empty."""
+    from app.schemas.booking import BookingOut
+
+    created = booking_crud.create_booking(db, _booking_in(unit, project, allottee, for_investor=True))
+    db.expire_all()
+
+    result = booking_crud.list_bookings(db)
+    assert [b.id for b in result] == [created.id]
+    assert BookingOut.model_validate(result[0]).unit.investor_booked is True
+
+
 def test_create_booking_rejects_unavailable_unit(db: Session, project, unit, allottee):
     unit.status = UnitStatus.BOOKED
     db.commit()
